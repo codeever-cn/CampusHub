@@ -112,7 +112,7 @@ func TestApplicationConcurrencyAndRollback(t *testing.T) {
 }
 
 // 每次在专用测试库里创建独立 schema，连接池内所有连接都限定在该 schema。
-func testDB(t *testing.T) *gorm.DB {
+func emptyDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	dsn := os.Getenv("CAMPUSHUB_TEST_DSN")
 	if dsn == "" {
@@ -149,6 +149,12 @@ func testDB(t *testing.T) *gorm.DB {
 	if err := db.Raw("SELECT current_schema()").Scan(&current).Error; err != nil || current != schema {
 		t.Fatal("测试 schema 隔离失败")
 	}
+	return db
+}
+
+func testDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db := emptyDB(t)
 	if err := db.Exec(Schema).Error; err != nil {
 		t.Fatal(err)
 	}

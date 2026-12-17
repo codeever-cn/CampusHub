@@ -20,7 +20,7 @@ func respond(c *gin.Context, status int, data any, err error) {
 		status = 400
 	case errCredentials, errSession:
 		status = 401
-	case errForbidden:
+	case errForbidden, errChangeRequired:
 		status = 403
 	case errMissing:
 		status = 404
@@ -66,6 +66,16 @@ func Router(s *Service) *gin.Engine {
 	r.Use(gin.CustomRecoveryWithWriter(io.Discard, func(c *gin.Context, _ any) {
 		c.AbortWithStatusJSON(500, gin.H{"code": "internal_error"})
 	}), func(c *gin.Context) { c.Header("Cache-Control", "no-store") })
+	v2 := r.Group("/api/v2")
+	v2.GET("/me", func(c *gin.Context) {
+		token, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
+		if !ok {
+			respond(c, 0, nil, errSession)
+			return
+		}
+		data, err := s.currentProfile(c.Request.Context(), token)
+		respond(c, 200, data, err)
+	})
 	api := r.Group("/api/v1")
 	api.POST("/register", func(c *gin.Context) {
 		var in Credentials

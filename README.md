@@ -1,6 +1,6 @@
 # 同窗集（CampusHub）
 
-校园跑腿与技能互换毕业设计。当前可运行的是 Go 后端的学生账号与校园认证流程，对应需求规格说明书 V0.2 的 U01、U02 和 A01 中的身份审核。学生端 `app/` 仍为 uni-app x 模板，`admin/` 尚未接入。后续钱包只使用模拟金额，不接入真实支付。
+校园跑腿、付费技能服务与闲置交易毕业设计。目标见[需求 V0.4](docs/superpowers/specs/2026-12-17-campushub-requirements-design.md)。当前 Go 后端保留 v1 人工审核流程，新增版本迁移和 v2 本人权限摘要。学生端 `app/` 仍为 uni-app x 模板，`admin/` 尚未接入。后续钱包只使用模拟金额，不接入真实支付。
 
 ## 本地启动
 
@@ -17,9 +17,22 @@ try { go run . create-admin } finally { Remove-Item Env:CAMPUSHUB_ADMIN_PASSWORD
 go run .
 ```
 
-- `migrate` 仅在新库执行一次。程序在事务中导入 `internal/identity/schema.sql`，创建学校、账号、会话、申请表和演示学校 `demo`。失败则整体回滚。已有业务库请先备份并使用单独的新库试运行，回退时切回原库。脚本不覆盖旧表，也不迁移存量数据。
+- `migrate` 在当前 schema 按版本执行。空库导入 `internal/identity/schema.sql`，创建四张身份表和演示学校 demo。由原 001 脚本建立的旧库跳过建表。002 新增核验时间、首次改密标志、限制期限及校内授权表。版本保存在 `schema_migrations`，重复运行跳过已完成版本。迁移用事务锁串行执行，失败整体回滚。不要直接运行单个 SQL 文件升级。
+- 旧库升级前停止写入，用 PostgreSQL 的 pg_dump -Fc 备份，在独立空库用 pg_restore --exit-on-error 恢复并试迁移。核对账号编号、申请状态与数量、管理员登录和版本记录后再切换。切换前失败可切回原库。若已有新写入，先停写并保全增量再对账，不直接覆盖。此流程仅适用于项目原始表结构，迁移入口不负责修复手改过的表。
+- 本次仅增加结构，不自动绑定原学生、删除审核历史或注销会话。D04 切换新版登录时再注销旧会话，保留管理员登录能力，旧学生重新核验后绑定。
 - 管理账号由本机命令创建，重复执行不会重置密码。以后启动只需设置连接并在 `go/` 下执行 `go run .`。服务仅监听本机，按 Ctrl+C 退出。
 - Gin 提供路由，GORM 和 PostgreSQL 驱动处理持久化与事务，pgx 识别约束错误。密码使用 bcrypt 散列，会话令牌仅保存 SHA-256 摘要。
+
+## v2 权限摘要（D02）
+
+先执行迁移。现阶段可用 v1 学生或管理员登录返回的令牌调用以下只读接口。学生端和管理端后续接入，旧版审核通过不代表通过新名册核验。
+
+```http
+GET /api/v2/me HTTP/1.1
+Authorization: Bearer <token>
+```
+
+无请求体。旧学生示例响应为 HTTP 200，`{"role":"student","verified":false,"restricted":false}`。verified 仅表示学生名册核验，管理员权限另行校验。重复读取不改变数据，每次重新检查会话及限制。会话无效返回 401 invalid_session，强制改密时返回 403 password_change_required，未授权返回 403 forbidden，内部错误返回 500 internal_error。错误格式为 `{"code":"invalid_session"}`。
 
 ## 身份接口
 

@@ -43,8 +43,10 @@ func (c Credentials) valid() bool {
 }
 
 type Principal struct {
-	ID                                   int64
-	School, Role, Number, Status, Reason string
+	Verified, Restricted, MustChangePassword bool
+	Permissions                              []string
+	ID                                       int64
+	School, Role, Number, Status, Reason     string
 }
 
 func (p Principal) CanParticipate() bool { return p.Role == "student" && p.Status == "approved" }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"campushub/internal/identity"
+	"campushub/internal/migration"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/driver/postgres"
@@ -28,11 +29,11 @@ func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "migrate":
-			err = db.Transaction(func(tx *gorm.DB) error { return tx.Exec(identity.Schema).Error })
+			err = migration.Run(db, identity.Schema)
 			if err != nil {
-				log.Fatal("初始化失败，请检查数据库是否为空及建表权限")
+				log.Fatal("迁移失败，请检查旧表结构、迁移版本及建表权限")
 			}
-			log.Print("身份模块初始化完成")
+			log.Print("数据库迁移完成")
 		case "create-admin":
 			err = service.CreateAdmin(context.Background(), identity.Credentials{
 				School:   os.Getenv("CAMPUSHUB_SCHOOL"),
