@@ -1,0 +1,75 @@
+# ===== 操作系统 =====
+.DS_Store
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# ===== IDE / 编辑器 =====
+.idea/
+.vscode/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.swp
+*.code-workspace
+# Claude Code 本地配置
+.claude/settings.local.json
+
+# ===== 环境变量 / 密钥(切勿提交)=====
+.env
+.env.*
+# 环境变量示例文件允许提交
+!.env.development.example
+*.local
+*.pem
+*.key
+
+# ===== 日志 =====
+*.log
+logs/
+
+# 毕设原始材料含个人信息，仅保留在本地
+/docx/
+
+# ===== Go 后端 =====
+# 编译产物
+go/bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+# 测试与覆盖率
+*.test
+*.out
+coverage.txt
+# Go 工作区文件(单模块项目不需要)
+go.work
+go.work.sum
+
+# ===== uni-app 前端 =====
+node_modules/
+unpackage/
+.hbuilderx/
+dist/
+.pnpm-store/
+
+# ===== git 多工作树（见 CLAUDE.md「多工作树」节）=====
+.worktrees/
+
+# ===== 数据库 =====
+# 本地数据文件与导出备份
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+
+# ===== 临时文件 =====
+*.tmp
+*.bak
+~$*
+
+# ===== obsidian配置文件 =====
+.obsidian/
+!go/.env.example
