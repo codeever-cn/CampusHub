@@ -1,0 +1,262 @@
+<template>
+  <scroll-view class="page">
+    <view class="sheet">
+      <view class="tint balance">
+        <image class="sprig" src="/static/campus/sprig.png" />
+        <view class="between">
+          <text class="body">可用余额（元）</text>
+          <image class="mini" src="/static/icons/refresh.png" @click="reload" />
+        </view>
+        <text class="amount">{{available}}</text>
+        <view class="row"><text class="info">可提现收入 {{income}}</text><text class="info gap">订单冻结 {{frozen}}</text></view>
+      </view>
+      <text class="demo">模拟金额，仅供演示</text>
+      <view class="between actions">
+        <button class="primary half" :disabled="saving || key!=''" @click="chooseAction('topup')">模拟充值</button>
+        <button class="primary half outline" :disabled="saving || key!=''" @click="chooseAction('withdrawal')">模拟提现</button>
+      </view>
+      <view class="tint spaced" v-if="form || key || message">
+        <view class="between">
+          <text class="strong">{{label(mode)}}金额</text>
+          <text class="muted" v-if="!key && !saving" @click="close">收起</text>
+        </view>
+        <text class="small spaced" v-if="mode=='refund'">充值单 #{{source}} · 仅退回原单未消费、未冻结的款项</text>
+        <text class="small spaced" v-else-if="mode=='withdrawal'">仅可提现已结算收入。一次提现使用多笔收入时，账单按来源分别列出。</text>
+        <text class="small spaced" v-else>可用充值款 {{topup}} 元</text>
+        <input class="field spaced" type="digit" v-model="amount" :disabled="saving || key!=''" placeholder="请输入正数，最多两位小数" />
+        <text v-if="message" class="error">{{message}}</text>
+        <button class="primary" :disabled="loading || saving || scope==''" @click="confirm">{{saving?'提交中…':key?'按原编号重试':'确认'+label(mode)}}</button>
+      </view>
+      <view class="between separator caption">
+        <text class="section">账单明细</text>
+        <view class="row" @click="filterEntries"><image class="mini" src="/static/icons/filter.png" /><text class="body">{{filter?label(filter):'筛选'}}</text></view>
+      </view>
+      <button v-if="entryId" class="secondary" @click="showAll">查看全部流水</button>
+      <view v-if="loadError"><text class="error">{{loadError}}</text><button class="secondary" @click="refresh">重新加载</button></view>
+      <text v-if="loading" class="empty">加载中…</text>
+      <text v-if="!loading && !entries.length && !loadError" class="empty">还没有账单记录</text>
+      <view v-for="item in entries" :key="item.id" class="entry separator">
+        <view class="row" @click="expanded=expanded==item.id?'':item.id">
+          <image class="symbol" :src="symbol(item)" />
+          <view class="grow gap">
+            <text class="strong">{{entryLabel(item)}}</text>
+            <text class="small">{{stamp(item.createdAt)}}</text>
+          </view>
+          <text class="delta" :class="{positive:item.deltaFen>0}">{{item.deltaFen>0?'+':''}}{{money(item.deltaFen)}}</text>
+        </view>
+        <view class="spaced" v-if="expanded==item.id || entryId==item.id">
+          <text v-if="item.orderId" class="small">订单 #{{item.orderId}} · 冻结变化 {{money(item.frozenDeltaFen)}}</text>
+          <text class="small">余额 {{money(item.beforeFen)}} → {{money(item.afterFen)}}</text>
+          <text class="small">流水 #{{item.id}} · 来源 #{{item.fundId}}</text>
+          <text class="small">{{new Date(item.createdAt).toLocaleString()}}</text>
+        </view>
+        <button v-if="item.kind=='topup' && item.refundableFen>0" :disabled="saving || key!='' || loading" class="secondary" @click="refund(item)">原单退回 · 可退 {{money(item.refundableFen)}}</button>
+      </view>
+      <button v-if="more" class="secondary" :disabled="loading || saving" @click="nextPage">加载更多</button>
+    </view>
+  </scroll-view>
+</template>
+<script setup>
+import { authRequest } from '../../common/auth'
+import {stamp} from '../../common/display'
+type Entry = { business?:string, id: string, fundId: string, kind: string, deltaFen: number, beforeFen: number, afterFen: number, createdAt: string, refundableFen: number, orderId?: string, frozenDeltaFen: number }
+const modes = ['', 'topup', 'withdrawal', 'refund', 'freeze', 'release', 'income', 'settlement']
+const labels = ['全部', '模拟充值', '模拟提现', '原单退回', '冻结', '解冻', '收入', '结算']
+const mode = ref('topup')
+const source = ref('')
+const filter = ref('')
+function label(kind: string): string {
+  const i = modes.indexOf(kind)
+  return i >= 0 ? labels[i] : '其他'
+}
+const form = ref(false)
+const expanded = ref('')
+function entryLabel(item:Entry):string {
+  if(item.kind!='income') return label(item.kind)
+  if(item.business=='sale') return '闲置售款'
+  if(item.business=='skill') return '技能收入'
+  return item.business=='errand'?'跑腿收入':'收入'
+}
+function symbol(item:Entry):string {
+  if(item.kind!='income')return '/static/icons/wallet.png'
+  if(item.business=='skill')return '/static/icons/skill.png'
+  return item.business=='sale'?'/static/icons/box.png':'/static/icons/errand.png'
+}
+function reload(){ if(!saving.value) refresh() }
+function close(){ form.value=false; message.value='' }
+function chooseAction(action:string) {
+  if(saving.value || key.value!='')return
+  form.value=true
+  mode.value=action
+  source.value=amount.value=message.value=''
+}
+function refund(item: Entry) {
+  form.value=true
+  mode.value = 'refund'
+  source.value = item.fundId
+  amount.value = money(item.refundableFen)
+  message.value = '可修改退回金额，确认后从原充值单扣减。'
+  uni.showToast({title:'请在上方确认金额', icon:'none'})
+}
+function filterEntries() {
+  if(loading.value || saving.value)return
+  uni.showActionSheet({itemList: labels, success: (res) => {
+    filter.value = modes[res.tapIndex]
+    entries.value = []
+    refresh()
+  }})
+}
+const available = ref('—')
+const topup = ref('—')
+const income = ref('—')
+const frozen = ref('—')
+const entries = ref<Entry[]>([])
+const loading = ref(false)
+const more = ref(false)
+const saving = ref(false)
+const loadError = ref('')
+const message = ref('')
+const amount = ref('')
+const key = ref('')
+const scope = ref('')
+let pendingFen = 0
+function clearRequest() {
+  if (key.value != '' && uni.getStorageSync(scope.value) == key.value + ':' + pendingFen.toString()) {
+    uni.removeStorageSync(scope.value)
+  }
+  key.value = ''
+}
+function restoreRequest(id: string) {
+  scope.value = 'wallet-pending-' + id
+  const stored = uni.getStorageSync(scope.value)
+  if (typeof stored != 'string' || stored == '') return
+  const parts = stored.split(':')
+  if (parts.length != 2 || !/^(topup|withdrawal|refund-[0-9]+)-[0-9]+-[0-9]+$/.test(parts[0]) || !/^[0-9]{1,15}$/.test(parts[1])) {
+    message.value = '本地请求记录异常，请先核对账单'
+    scope.value = ''
+    return
+  }
+  key.value = parts[0]
+  const fields = key.value.split('-')
+  mode.value = fields[0]
+  source.value = mode.value == 'refund' ? fields[1] : ''
+  pendingFen = parseInt(parts[1], 10)
+  amount.value = money(pendingFen)
+  message.value = '有一笔未确认的' + label(mode.value) + '，请按原编号重试。'
+}
+function money(fen: number): string {
+  const value = Math.abs(fen)
+  const cents = value % 100
+  return (fen < 0 ? '-' : '') + Math.floor(value / 100).toString() + '.' + (cents < 10 ? '0' : '') + cents.toString()
+}
+function loadFailed(text: string) {
+  loading.value = false
+  loadError.value = text
+}
+function loadEntries(before: string) {
+  const params: UTSJSONObject = {}
+  if (entryId.value != '') params['id'] = entryId.value
+  if (filter.value != '') params['kind'] = filter.value
+  if (before != '') params['before'] = before
+  authRequest('/wallet/entries', params, (body) => {
+    const rows = body['items'] as Entry[]
+    entries.value = before == '' ? rows : entries.value.concat(rows)
+    more.value = rows.length == 30
+    loading.value = false
+  }, loadFailed)
+}
+function refresh() {
+  if (loading.value) return
+  loading.value = true
+  loadError.value = ''
+  authRequest('/wallet', {}, (data) => {
+    restoreRequest(data['retryScope'] as string)
+    available.value = money(data['availableFen'] as number)
+    topup.value = money(data['topupFen'] as number)
+    income.value = money(data['withdrawableFen'] as number)
+    frozen.value = money(data['frozenFen'] as number)
+    loadEntries('')
+  }, loadFailed)
+}
+function nextPage() {
+  if (loading.value || entries.value.length == 0) return
+  loading.value = true
+  loadError.value = ''
+  loadEntries(entries.value[entries.value.length - 1].id)
+}
+function send() {
+  saving.value = true
+  const data: UTSJSONObject = { amountFen: pendingFen }
+  if (mode.value == 'refund') data['topupId'] = source.value
+  authRequest('/wallet/' + mode.value + 's', data, (_) => {
+    saving.value = false
+    clearRequest()
+    form.value = false
+    amount.value = ''
+    message.value = ''
+    uni.showToast({title:label(mode.value) + '成功'})
+    mode.value = 'topup'
+    source.value = ''
+    filter.value = ''
+    refresh()
+  }, (msg) => {
+    saving.value = false
+    message.value = key.value == '' ? msg : msg + '。请先核对账单，重试将沿用原编号。'
+  }, false, key.value, clearRequest)
+}
+function confirm() {
+  if (saving.value || loading.value || scope.value == '') return
+  if (key.value != '') { send(); return }
+  const raw = amount.value.trim()
+  if (!/^[0-9]{1,13}(\.[0-9]{1,2})?$/.test(raw)) {
+    message.value = '请输入正数，最多两位小数'
+    return
+  }
+  const parts = raw.split('.')
+  const cents = parts.length == 2 ? (parts[1] + '0').substring(0, 2) : '00'
+  pendingFen = parseInt(parts[0], 10) * 100 + parseInt(cents, 10)
+  if (pendingFen <= 0) { message.value = '金额须大于零'; return }
+  saving.value = true
+  uni.showModal({
+    title: '模拟金额，仅供演示',
+    content: '确认' + label(mode.value) + ' ' + money(pendingFen) + ' 元？' + (mode.value == 'topup' ? '仅增加模拟余额。' : (mode.value == 'refund' ? '来自充值单 #' + source.value : '可提现收入 ' + income.value + ' 元，演示操作，不会实际到账。')),
+    success: (res) => {
+      if (!res.confirm) { saving.value = false; return }
+      key.value = mode.value + '-' + (mode.value == 'refund' ? source.value + '-' : '') + Date.now().toString() + '-' + Math.floor(Math.random() * 1000000000).toString()
+      try {
+        const record = key.value + ':' + pendingFen.toString()
+        uni.setStorageSync(scope.value, record)
+        if (uni.getStorageSync(scope.value) != record) throw new Error('storage_error')
+      } catch (_) {
+        saving.value = false
+        key.value = ''
+        message.value = '无法保存请求号，未提交操作，请检查设备存储'
+        return
+      }
+      send()
+    },
+    fail: () => { saving.value = false }
+  })
+}
+const entryId = ref('')
+function showAll() { entryId.value = ''; refresh() }
+onLoad((options) => {
+  if (options['id'] != null) entryId.value = options['id'] as string
+  refresh()
+})
+</script>
+<style>
+@import '../../common/auth.css';
+.balance { margin-top: 26rpx; }
+.amount { color: #006238; font-size: 88rpx; font-weight: bold; margin: 12rpx 0; }
+.info { font-size: 30rpx; color: #17281e; }
+.actions { margin-top: 42rpx; }
+.half { margin-top: 0; width: 48%; font-size: 37rpx; }
+.caption { padding: 54rpx 0 26rpx; }
+.field { background-color: #ffffff; }
+.entry { padding: 22rpx 0; }
+.symbol { width: 60rpx; height: 60rpx; margin-right: 12rpx; }
+.delta { color: #5b615c; font-size: 42rpx; font-weight: bold; }
+.positive { color:#006238; }
+.strong { font-size: 35rpx; }
+</style>

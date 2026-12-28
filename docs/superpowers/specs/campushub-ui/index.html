@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>同窗集 · 学生端原型对比</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;background:#f4f5f2;color:#182922;font:15px/1.5 "PingFang SC","Microsoft YaHei",sans-serif}
+    main{max-width:1080px;margin:auto;padding:20px 28px 28px}
+    header,.switch,.pages,.caption{display:flex;align-items:center;gap:8px}
+    header,.caption{justify-content:space-between}
+    h1{font-size:21px;letter-spacing:.02em;margin:0}
+    h1 span{font-size:15px;font-weight:400;padding-left:11px;color:#657067}
+    header a{color:#075440;font-size:14px;text-underline-offset:4px}
+    button{font:inherit;cursor:pointer;white-space:nowrap;color:inherit;background:none;border:0;padding:6px 13px;border-radius:8px}
+    button:hover{background:#e4e9e4}
+    button:focus-visible{outline:3px solid #a2af84;outline-offset:2px}
+    button[aria-pressed=true]{background:#164c38;color:white}
+    .switch{border:1px solid #dfe3dc;border-radius:12px;background:#fff;padding:4px;gap:2px;font-size:14px}
+    .pages{margin:12px auto 10px;justify-content:center;gap:4px;border-top:1px solid #dfe3dc;padding-top:11px;flex-wrap:wrap}
+    .pages button[aria-pressed=true]{background:#dbeae1;color:#104a31;font-weight:600}
+    .compare{display:flex;justify-content:center;gap:clamp(12px,4vw,56px)}
+    figure{margin:0;min-width:0;flex:0 1 clamp(276px,calc((100dvh - 235px)/2),443px)}
+    .caption{font-size:13px;margin-bottom:7px;color:#69706b}
+    .caption b{font-size:15px;color:#075440}
+    #sky b{color:#305cf5}
+    .screen{display:block;position:relative;width:100%;aspect-ratio:1/2;overflow:hidden;border-radius:16px;box-shadow:0 0 0 1px #17282213,0 8px 26px #233f3010;background:white}
+    img{display:block;max-width:none;width:400%;height:100%;transform:translateX(var(--offset));user-select:none}
+    footer{font-size:13px;color:#626c65;text-align:center;margin-top:16px}
+    footer a{color:#075440;text-underline-offset:4px}
+    .links{margin-top:5px;display:flex;gap:20px;justify-content:center}
+    @media(max-width:700px){
+      main{padding:14px 12px}
+      header{flex-direction:column;gap:12px}
+      .pages{display:grid;grid-template-columns:repeat(4,1fr)}
+      .pages button{font-size:14px;padding:6px 2px}
+      .compare{gap:10px}
+      .caption{font-size:12px}
+      .caption b{font-size:13px}
+      .screen{border-radius:9px}
+      figure{flex-basis:443px}
+      .links{flex-wrap:wrap;gap:7px 16px}
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>同窗集<span>学生端原型对比</span></h1>
+    <a href="wuhan.html">武汉职业技术大学版 · 浏览全部 16 页 →</a>
+    <div class="switch" role="group" aria-label="查看方式">
+      <button data-mode="both">并排对比</button><button data-mode="forest">白底深绿</button><button data-mode="sky">蓝橙插画</button>
+    </div>
+  </header>
+  <nav class="pages" aria-label="选择页面"></nav>
+  <section class="compare" aria-live="polite">
+    <figure id="forest">
+      <figcaption class="caption"><b>B · 白底深绿</b><span></span></figcaption>
+      <div class="screen"><img alt=""></div>
+    </figure>
+    <figure id="sky">
+      <figcaption class="caption"><b>A · 蓝橙插画</b><span></span></figcaption>
+      <div class="screen"><img alt=""></div>
+    </figure>
+  </section>
+  <footer>
+    可用左右方向键切换页面。商品、头像和金额均为示意，图内按钮仅作展示。
+    <div class="links">
+      <a href="wu-hub.png">深绿主页面原图</a><a href="wu-trades.png">深绿交易页原图</a>
+      <a href="01-student-hub.png">蓝橙主页面原图</a><a href="02-student-trades.png">蓝橙交易页原图</a>
+    </div>
+  </footer>
+</main>
+<script>
+  const names=['首页','圈子','消息','我的','发布跑腿','确认订单','订单详情','我的钱包']
+  const files={forest:['wu-hub.png','wu-trades.png'],sky:['01-student-hub.png','02-student-trades.png']}
+  let mode=matchMedia('(max-width:700px)').matches?'forest':'both'
+  let page=0
+  const tabs=names.map((name,i)=>{
+    const button=document.createElement('button')
+    button.textContent=name
+    button.onclick=()=>{page=i;render()}
+    document.querySelector('.pages').appendChild(button)
+    return button
+  })
+  const switches=document.querySelectorAll('[data-mode]')
+  for(const button of switches) button.onclick=()=>{mode=button.dataset.mode;render()}
+  function render(){
+    tabs.forEach((btn,i)=>btn.setAttribute('aria-pressed',String(i===page)))
+    for(const btn of switches)btn.setAttribute('aria-pressed',String(btn.dataset.mode===mode))
+    for(const section of document.querySelectorAll('figure')){
+      section.hidden=mode!=='both' && mode!==section.id
+      section.querySelector('span').textContent=names[page]
+      const img=section.querySelector('img')
+      const file=files[section.id][Math.floor(page/4)]
+      if(img.getAttribute('src')!==file)img.src=file
+      img.alt=section.querySelector('b').textContent+' · '+names[page]
+      img.style.setProperty('--offset',(-25*(page%4))+'%')
+    }
+  }
+  window.addEventListener('keydown',e=>{
+    if(e.altKey||e.ctrlKey||e.metaKey||!['ArrowLeft','ArrowRight'].includes(e.key))return
+    page=(page+(e.key==='ArrowLeft'?-1:1)+names.length)%names.length
+    render()
+    if(document.activeElement.closest('.pages'))tabs[page].focus()
+  })
+  render()
+</script>
+</body>
+</html>

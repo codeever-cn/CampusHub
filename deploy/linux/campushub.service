@@ -1,0 +1,36 @@
+[Unit]
+Description=CampusHub web and API
+After=network-online.target postgresql.service
+Wants=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=campushub
+Group=campushub
+WorkingDirectory=/opt/campushub
+Environment=CAMPUSHUB_CONFIG=/etc/campushub/campushub.local
+EnvironmentFile=-/etc/campushub/runtime.env
+ExecStartPre=/opt/campushub/campushub check
+ExecStart=/opt/campushub/campushub
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=35
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -32,7 +32,7 @@ func TestMigrationTwice(t *testing.T) {
 			}
 		}
 		var count int
-		if err := db.Raw("SELECT count(*) FROM schema_migrations").Scan(&count).Error; err != nil || count != 2 {
+		if err := db.Raw("SELECT count(*) FROM schema_migrations").Scan(&count).Error; err != nil || count != migration.LatestVersion {
 			t.Fatal(err, count)
 		}
 		if legacy {

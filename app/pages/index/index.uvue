@@ -1,24 +1,313 @@
 <template>
-	<view>
-		<image class="logo" src="/static/logo.png"></image>
-		<text class="title">{{title}}</text>
-	</view>
+  <scroll-view class="page">
+    <view class="sheet" :style="{paddingTop:inset+'px'}">
+      <view class="head">
+        <view class="row"><image class="logo" src="/static/icons/mark.png" /><text class="brand-name">同窗集</text></view>
+        <view class="row cut campus-toggle" @click="toggleCampuses">
+          <image class="mini" src="/static/icons/pin.png" />
+          <text class="body cut" :lines="1">{{ current==null?'选择校区':current.name }}</text>
+          <image class="mini" :class="{expanded:places}" src="/static/icons/down.png" />
+        </view>
+      </view>
+      <text v-if="loading && current==null" class="hint">正在读取校区…</text>
+      <text v-if="notice" class="hint">{{ notice }}</text>
+      <button v-if="notice && !loading" class="secondary" @click="load">重新加载</button>
+      <view v-if="current!=null">
+        <view class="row search">
+          <image class="mini" src="/static/icons/search.png" @click="hall" />
+          <input class="input gap" v-model="keyword" placeholder="搜索跑腿、技能服务" confirm-type="search" @confirm="hall" />
+          <text v-if="keyword" class="link" @click="hall">搜索</text>
+        </view>
+        <swiper v-if="banners.length>0" class="carousel" :indicator-dots="banners.length>1" indicator-active-color="#006238" indicator-color="#d8ded8" :autoplay="banners.length>1" :circular="banners.length>1" :interval="5000">
+          <swiper-item v-for="b in banners" :key="b.id">
+            <view class="hero" @click="details(b.id)">
+              <image class="landscape" :src="'/static/campus/'+(b.cover||'lake')+'.jpg'" mode="aspectFill" />
+              <view class="veil"></view>
+              <text class="hero-title" :lines="1">{{ b.title }}</text>
+              <text class="offer" :lines="2">{{ b.scope=='activity'?b.body:'满 '+yuan(b.thresholdFen)+' 减 '+yuan(b.valueFen)+' 元' }}</text>
+              <text class="link">{{ b.scope=='activity'?'查看活动 ↗':'领券 ↗' }}</text>
+            </view>
+          </swiper-item>
+        </swiper>
+        <view v-else class="hero">
+          <image class="landscape" src="/static/campus/lake.jpg" mode="aspectFill" />
+          <view class="veil"></view>
+          <text class="hero-title">校园活动</text>
+          <text class="offer" :lines="2">{{bannerNotice}}</text>
+          <text v-if="retryBanners" class="link" @click="loadBanners">重新加载活动</text>
+        </view>
+        <view class="between hall">
+          <text class="section">接单大厅</text>
+          <text class="pill" @click="create">＋ 发布</text>
+        </view>
+        <view class="navs">
+          <text class="nav" :class="{chosen:tab==0}" @click="switchTab(0)">全部</text>
+          <text class="nav" :class="{chosen:tab==1}" @click="switchTab(1)">跑腿</text>
+          <text class="nav" :class="{chosen:tab==2}" @click="switchTab(2)">技能</text>
+          <view class="grow"></view>
+          <view class="row" @click="filters=!filters"><image class="mini" src="/static/icons/filter.png" /><text class="filter">{{filtered?'已筛选':'筛选'}}</text></view>
+        </view>
+        <view v-if="filters" class="panel">
+          <view class="row">
+            <input class="field grow" type="digit" v-model="minimum" placeholder="最低金额（元）" />
+            <input class="field grow gap" type="digit" v-model="maximum" placeholder="最高金额（元）" />
+          </view>
+          <view class="between spaced"><text class="link" @click="chooseType">{{categoryName}}</text><text class="link" @click="chooseSort">{{sortName}}</text></view>
+          <view class="between spaced"><text class="muted" @click="reset">重置筛选</text><text class="pill" @click="apply">查询 / 刷新</text></view>
+        </view>
+        <text v-if="tab==2" class="link spaced" @click="skills">查找与管理技能服务  ›</text>
+        <view v-for="item in rows" :key="item.category+'-'+item.id" class="between separator task">
+          <view class="grow" @click="info(item)">
+            <view class="row">
+              <text class="badge">{{item.category=='skill'?'技能':item.category=='delivery'?'配送':'跑腿'}}</text>
+              <text class="strong cut gap" :lines="1">{{item.title}}</text>
+            </view>
+            <text class="route" :lines="1">{{item.category=='skill'?item.destination+' · '+item.pickup:item.pickup+' → '+item.destination}}</text>
+          </view>
+          <view class="price">
+            <text class="money">¥{{yuan(item.amountFen)}}</text>
+            <text v-if="item.category=='skill'" class="action reserve" @click="viewSkill(item.id)">{{item.mine?'查看':'预约'}}</text>
+            <text v-else class="action" :class="{disabled:item.mine||taking}" @click="accept(item)">{{item.mine?'本人发布':'去接单'}}</text>
+          </view>
+        </view>
+        <text v-if="feedback" class="empty" @click="hall">{{feedback}}</text>
+        <text class="demo">模拟金额，仅供演示</text>
+      </view>
+      <view v-if="places" class="campus-layer" :style="{top:inset+'px'}">
+        <view class="campus-dismiss" @click="places=false"></view>
+        <scroll-view v-if="campuses.length>0" class="campus-menu" :style="{height:(Math.min(campuses.length,5)*92)+'rpx'}">
+          <view v-for="item in campuses" :key="item.code" class="between campus-option" :class="{active:current?.code==item.code}" @click="choose(item)">
+            <text class="campus-name cut" :class="{selected:current?.code==item.code}" :lines="1">{{item.name}}</text>
+            <image v-if="current?.code==item.code" class="mini" src="/static/icons/completed.png" />
+          </view>
+        </scroll-view>
+      </view>
+    </view>
+  </scroll-view>
 </template>
-
 <script setup>
-	const title = ref('Hello')
+import type {Campaign} from '../../common/promotion'
+import {yuan} from '../../common/checkout'
+import {statusInset} from '../../common/display'
+const inset = statusInset()
+const places = ref(false)
+const filters = ref(false)
+const tab = ref(0)
+const filtered = ref(false)
+import { authRequest } from '../../common/auth'
+import type { Campus } from '../../common/campus'
+import { fen, types, typeNames } from '../../common/orders'
+import type { Order } from '../../common/orders'
+const rows = ref<Order[]>([])
+const keyword = ref('')
+const minimum = ref('')
+const maximum = ref('')
+const feedback = ref('')
+const taking = ref(false)
+const sortName = ref('截止时间优先')
+const categoryName = ref('全部类型')
+let sort = ''
+let category = ''
+let query = 0
+function create(){
+  uni.showActionSheet({itemList:['发布跑腿','付费技能服务 · 查找与发布'],success:r=>{
+    if(r.tapIndex==0)publish()
+    else skills()
+  }})
+}
+function info(item:Order){
+  if(item.category=='skill'){viewSkill(item.id);return}
+  const kind=item.category=='delivery'?'闲置配送':typeNames[types.indexOf(item.category)]
+  uni.showModal({title:item.title,content:kind+' · '+item.pickup+' → '+item.destination+'\n接单截止 '+new Date(item.deadline).toLocaleString(),showCancel:false})
+}
+function switchTab(index:number){
+  tab.value=index
+  category=['','errand','skill'][index]
+  categoryName.value=['全部类型','全部跑腿','付费技能'][index]
+  filters.value=false
+  hall()
+}
+function apply(){
+  if (hall()) filters.value=false
+}
+function chooseType() {
+  const names = ['全部类型', '代取', '代买', '其他代办','付费技能','闲置配送']
+  uni.showActionSheet({itemList:names, success:(res) => {
+    categoryName.value = names[res.tapIndex]
+    tab.value=res.tapIndex==0?0:res.tapIndex==4?2:1
+    category = res.tapIndex == 0 ? '' : res.tapIndex == 4 ? 'skill' : res.tapIndex == 5 ? 'delivery' : types[res.tapIndex - 1]
+    hall()
+  }})
+}
+function chooseSort() {
+  const names = ['截止时间优先','金额从低到高','金额从高到低','按类型']
+  const keys = ['', 'asc', 'desc', 'type']
+  uni.showActionSheet({itemList:names,success:(res) => {
+    sortName.value = names[res.tapIndex]
+    sort = keys[res.tapIndex]
+    hall()
+  }})
+}
+function reset() {
+  tab.value=0
+  minimum.value = maximum.value = keyword.value = ''
+  sort = category = ''
+  sortName.value = '截止时间优先'
+  categoryName.value = '全部类型'
+  hall()
+}
+function viewSkill(id:string){uni.navigateTo({url:'/pages/skill/list?id='+id})}
+function skills(){
+  const c=current.value
+  if(c!=null) uni.navigateTo({url:'/pages/skill/list?campus='+encodeURIComponent(c.code)})
+}
+function publish() {
+  const c = current.value
+  if (c != null) uni.navigateTo({url:'/pages/errand/publish?campus=' + encodeURIComponent(c.code)})
+}
+function hall():boolean {
+  const c = current.value
+  if (c == null) return false
+  filtered.value=minimum.value!=''||maximum.value!=''||sort!=''||(category!='' && category!='skill' && category!='errand')
+  const generation = ++query
+  rows.value = []
+  const min = minimum.value == '' ? 0 : fen(minimum.value)
+  const max = maximum.value == '' ? 0 : fen(maximum.value)
+  if (min < 0 || max < 0 || (maximum.value != '' && (max == 0 || max < min))) {
+    feedback.value = '请检查金额范围'
+    return false
+  }
+  feedback.value = '正在加载…'
+  authRequest('/hall', {campus:c.code,category:category,search:keyword.value.trim(),sort:sort,minFen:min,maxFen:max}, (data) => {
+    if (generation != query) return
+    rows.value = data['items'] as Order[]
+    feedback.value = rows.value.length == 0 ? '暂无匹配的跑腿或技能服务' : ''
+  }, (msg) => { if (generation == query) feedback.value = msg + "，点击重试" })
+  return true
+}
+function accept(item: Order) {
+  if (taking.value || item.mine) return
+  taking.value = true
+  uni.showModal({
+    title:'确认接单', content:item.title + '，接单不会扣款。',
+    success:(res) => {
+      if (!res.confirm) { taking.value = false; return }
+      authRequest('/orders/' + item.id + '/actions', {action:'accept', version:item.version}, (_) => {
+        taking.value = false
+        uni.navigateTo({url:'/pages/orders/list'})
+      }, (msg) => {taking.value = false; hall(); uni.showToast({title:msg,icon:'none'})}, false, 'accept-' + item.id)
+    }, fail: () => { taking.value = false }
+  })
+}
+const campuses = ref<Campus[]>([])
+const current = ref<Campus | null>(null)
+const notice = ref('')
+const loading = ref(false)
+let revision = 0
+
+const banners=ref<Campaign[]>([])
+const retryBanners=ref(false)
+const bannerNotice=ref('')
+let bannerRequest=0
+function details(id:string){uni.navigateTo({url:'/pages/promotion/detail?id='+id})}
+function loadBanners(){
+  const c=current.value
+  if(c==null)return
+  const seq=++bannerRequest
+  banners.value=[]
+  retryBanners.value=false
+  bannerNotice.value='加载活动…'
+  authRequest('/banners',{campus:c.code},(body)=>{
+    if(seq!=bannerRequest)return
+    banners.value=body['items'] as Campaign[]
+    bannerNotice.value=banners.value.length==0?'本校区暂无活动或优惠券':''
+  },(msg)=>{
+    if(seq!=bannerRequest)return
+    bannerNotice.value=msg
+    retryBanners.value=true
+  })
+}
+function choose(item: Campus) {
+  places.value = false
+  current.value = item
+  notice.value = ''
+  loadBanners()
+  hall()
+}
+function toggleCampuses() {
+  if (places.value) { places.value=false; return }
+  if (!loading.value) readCampuses(true)
+}
+function load() { readCampuses(false) }
+function readCampuses(open:boolean) {
+  if (loading.value) return
+  const request=++revision
+  loading.value=true
+  notice.value=''
+  authRequest('/campuses', {}, (data) => {
+    if (request!=revision) return
+    loading.value=false
+    const list=data['items'] as Campus[]
+    campuses.value=list
+    if (list.length==0) {
+      query++
+      bannerRequest++
+      current.value=null
+      places.value=false
+      rows.value=[]
+      banners.value=[]
+      notice.value='本校暂无启用的校区，请联系学校管理员'
+      return
+    }
+    const previous=current.value?.code ?? ''
+    const index=list.findIndex((item:Campus):boolean=>item.code==previous)
+    const selected=list[index<0?0:index]
+    if(!open || index<0) choose(selected)
+    else current.value=selected
+    places.value=open
+  }, (msg) => {
+    if (request!=revision) return
+    loading.value=false
+    notice.value=msg
+  })
+}
+onShow(() => load())
+onHide(() => { revision++; query++; bannerRequest++; loading.value=false; places.value=false })
 </script>
-
 <style>
-	.logo {
-		height: 100px;
-		width: 100px;
-		margin: 100px auto 25px auto;
-	}
-
-	.title {
-		font-size: 18px;
-		color: #8f8f94;
-		text-align: center;
-	}
+@import '../../common/auth.css';
+.logo { width: 80rpx; height: 80rpx; }
+.campus-toggle { max-width: 330rpx; min-height: 84rpx; }
+.expanded { transform: rotate(180deg); }
+.campus-layer { position: absolute; left: 0; right: 0; bottom: 0; z-index: 10; }
+.campus-dismiss { position: absolute; top: 0; bottom: 0; left: 0; right: 0; }
+.campus-menu { position: absolute; right: 36rpx; top: 108rpx; width: 372rpx; border-radius: 24rpx; background-color: #ffffff; box-shadow: 0 8rpx 36rpx rgba(13,62,40,0.16); }
+.campus-option { height: 92rpx; padding: 0 26rpx; border-bottom: 1px solid #edf2ef; }
+.campus-name { font-size: 32rpx; color: #18231e; }
+.active { background-color: #eaf5ee; }
+.selected { color: #006238; font-weight: bold; }
+.brand-name { font-size: 54rpx; font-weight: bold; color: #006238; margin-left: 18rpx; }
+.search { height: 76rpx; border-radius: 42rpx; padding: 0 28rpx; background-color: #eef5ef; margin: 10rpx 0 42rpx; }
+.input { height: 74rpx; font-size: 32rpx; }
+.carousel { height: 368rpx; }
+.hero { height: 322rpx; background-color: #fff; border-radius: 24rpx; overflow: hidden; justify-content: center; padding: 0 30rpx; }
+.landscape { width: 64%; height: 100%; position: absolute; top: 0; right: 0; }
+.veil { width: 100%; height: 100%; position: absolute; top: 0; left: 0; background-color: rgba(246,228,186,0.24); }
+.hero-title { font-size: 58rpx; color: #131511; font-weight: bold; width: 68%; text-overflow: ellipsis; }
+.offer { font-size: 30rpx; color: #1c241d; margin: 16rpx 0 24rpx; width: 55%; }
+.hall { margin: 36rpx 0 12rpx; }
+.section { font-size: 48rpx; }
+.pill { font-size: 32rpx; font-weight: bold; border-radius: 40rpx; padding: 10rpx 28rpx; background-color: #006238; color: white; }
+.nav { font-size: 34rpx; margin-right: 48rpx; }
+.filter { font-size: 31rpx; margin-left: 8rpx; }
+.panel { padding: 24rpx 0; }
+.field { font-size: 28rpx; }
+.task { padding: 30rpx 0; }
+.badge { color: #075831; background-color: #edf6ee; padding: 7rpx 16rpx; border-radius: 10rpx; font-size: 28rpx; font-weight: bold; }
+.route { font-size: 31rpx; color: #595e5b; margin-top: 15rpx; text-overflow: ellipsis; }
+.price { align-items: flex-end; margin-left: 12rpx; }
+.money { font-size: 41rpx; }
+.action { text-align: center; margin-top: 12rpx; min-width: 150rpx; font-size: 31rpx; font-weight: bold; padding: 8rpx 18rpx; border-radius: 18rpx; background-color: #006238; color: #fff; border: 1px solid #006238; }
+.reserve { color: #006238; background-color: white; }
+.disabled { opacity: 0.55; }
 </style>

@@ -12,6 +12,13 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"campushub/internal/campus"
+	"campushub/internal/market"
+	"campushub/internal/message"
+	"campushub/internal/order"
+	"campushub/internal/skill"
+	"campushub/internal/wallet"
+
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
@@ -27,9 +34,19 @@ var (
 	identifier     = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
 )
 
-type Service struct{ repo repository }
+type Service struct {
+	market    market.Service
+	messages  message.Service
+	orders    order.Service
+	wallet    wallet.Service
+	skills    skill.Service
+	campuses  campus.Service
+	repo      repository
+	school    string
+	rosterKey []byte
+}
 
-func NewService(db *gorm.DB) *Service { return &Service{repository{db}} }
+func NewService(db *gorm.DB) *Service { return &Service{repo: repository{db}} }
 
 type Credentials struct {
 	School   string `json:"school"`
@@ -43,6 +60,7 @@ func (c Credentials) valid() bool {
 }
 
 type Principal struct {
+	SchoolAdmin                              bool
 	Verified, Restricted, MustChangePassword bool
 	Permissions                              []string
 	ID                                       int64

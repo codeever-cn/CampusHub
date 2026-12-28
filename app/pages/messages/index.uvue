@@ -1,0 +1,140 @@
+<template>
+  <scroll-view class="page">
+    <view class="sheet" :style="{paddingTop:inset+'px'}">
+      <view class="head"><text class="heading">消息</text></view>
+      <view class="navs">
+        <text class="nav" :class="{chosen:!noticeTab}" @click="switchTab(false)">会话 {{ total }}</text>
+        <text class="nav" :class="{chosen:noticeTab}" @click="switchTab(true)">{{unread>0?'通知 '+unread:'通知'}}</text>
+      </view>
+      <text class="empty" v-if="busy && chats.length==0 && notes.length==0">正在加载…</text>
+      <view v-if="error">
+        <text class="error">{{ error }}</text>
+        <button class="secondary" @click="refresh">重新加载</button>
+      </view>
+      <view v-if="!noticeTab">
+        <text v-if="!busy && !error && chats.length==0" class="empty">接单成功后，可在这里与对方联系。</text>
+        <view v-for="item in chats" :key="item.id" class="row" @click="chat(item.id)">
+          <image class="portrait" mode="aspectFill" :src="avatar(item.avatar)" />
+          <view class="grow separator thread">
+            <view class="between">
+              <text class="strong cut" :lines="1">{{item.nickname || item.title}}</text>
+              <text class="small gap">{{item.updatedAt?stamp(item.updatedAt):''}}</text>
+            </view>
+            <view class="between preview">
+              <text class="muted cut" :lines="1">{{item.lastText || item.title}}</text>
+              <text class="count" v-if="item.unread>0">{{item.unread}}</text>
+            </view>
+          </view>
+        </view>
+      </view>
+      <view v-else>
+        <text v-if="!busy && !error && notes.length==0" class="empty">暂无站内通知</text>
+        <view v-for="item in notes" :key="item.id" class="separator thread" @click="open(item)">
+          <text class="body" :class="{green:!item.read}">{{ item.read ? '' : '●  ' }}{{ description(item) }}</text>
+          <text class="small preview">{{ new Date(item.createdAt).toLocaleString() }}</text>
+        </view>
+        <button v-if="more" class="secondary" :disabled="busy" @click="older">更早通知</button>
+      </view>
+    </view>
+  </scroll-view>
+</template>
+<script setup>
+import { authRequest } from '../../common/auth'
+import { stateName } from '../../common/orders'
+import {statusInset,avatar,stamp} from '../../common/display'
+const inset=statusInset()
+type Chat = { nickname:string, avatar:string, updatedAt:string, id: string, title: string, unread: number, lastText: string }
+type Notice = { id: string, kind: string, target: string, targetId: string, read: boolean, createdAt: string }
+const chats = ref<Chat[]>([])
+const notes = ref<Notice[]>([])
+const total = ref(0)
+const unread = ref(0)
+const busy = ref(false)
+const more = ref(false)
+const noticeTab = ref(false)
+const error = ref('')
+let opening = false
+let timer = 0
+let generation = 0
+function description(item: Notice): string {
+  if (item.target == 'credit') return item.kind == 'review' ? '收到新评价' : '信用分已更新'
+  if (item.target == 'profile') return '校园身份核验通过'
+  if(item.kind=='overdue')return '订单仍在进行中，请核对进度 #'+item.targetId
+  if(item.kind=='confirmation_due')return '订单已等待确认 24 小时，请核对进度 #'+item.targetId
+  if (item.kind == 'delivery_accepted') return '配送员已接单，请备货 #' + item.targetId
+  if (item.kind == 'picked_up') return '配送员已取货 #' + item.targetId
+  if (item.kind == 'coupon_used') return '优惠已抵扣 · 订单 #' + item.targetId
+  if (item.kind == 'coupon_reversed') return '优惠已撤销，可在我的优惠券查看状态 #' + item.targetId
+  if (item.kind == 'sale') return '闲置已下单 #' + item.targetId
+  if (item.kind == 'booking') return '技能预约待接单 #' + item.targetId
+  if (item.kind == 'reschedule_requested') return '改约待确认 #' + item.targetId
+  if (item.kind == 'rescheduled') return '改约已生效 #' + item.targetId
+  if (item.kind == 'reschedule_dismissed') return '保留原预约时段 #' + item.targetId
+  if (item.target == 'order') return '订单 #' + item.targetId + ' · ' + stateName(item.kind)
+  const kinds = ['topup','withdrawal','refund','freeze','release','settlement','income']
+  const names = ['充值到账','模拟提现成功','充值款已退回','订单金额已冻结','订单金额已解冻','订单已结算','收入到账']
+  return '模拟钱包 · ' + names[kinds.indexOf(item.kind)] + ' #' + item.targetId
+}
+function switchTab(value: boolean) { noticeTab.value = value; refresh() }
+function chat(id: string) { uni.navigateTo({url:'/pages/messages/chat?id=' + id}) }
+function open(item: Notice) {
+  if (opening) return
+  opening = true
+  authRequest('/notifications/' + item.id + '/read', {}, (_) => {
+    opening = false
+    if (item.target == 'credit') uni.navigateTo({url:'/pages/me/credit?id=' + item.targetId})
+    else if (item.target == 'profile') uni.switchTab({url:'/pages/me/index'})
+    else uni.navigateTo({url:(item.target == 'order' ? '/pages/orders/list?id=' : '/pages/wallet/index?id=') + item.targetId})
+  }, (msg) => {opening = false; error.value = msg})
+}
+function load(before: string) {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  const current = generation
+  const failed = (msg: string) => {
+    if (generation != current) return
+    busy.value = false
+    error.value = msg
+  }
+  const params: UTSJSONObject = {}
+  if (before != '') params['before'] = before
+  authRequest('/notifications',params,(data) => {
+    if (generation != current) return
+    const rows = data['items'] as Notice[]
+    unread.value = data['unread'] as number
+    notes.value = before == '' ? rows : notes.value.concat(rows)
+    more.value = rows.length == 50
+    authRequest('/conversations',{},(body) => {
+      if (generation != current) return
+      chats.value = body['items'] as Chat[]
+      total.value = 0
+      chats.value.forEach((item) => { total.value += item.unread })
+      busy.value = false
+    },failed)
+  },failed)
+}
+function older() { if (notes.value.length > 0) load(notes.value[notes.value.length - 1].id) }
+function refresh() { load('') }
+function stop() { generation++; clearInterval(timer); busy.value = false }
+onShow(() => {
+  stop()
+  chats.value = []
+  notes.value = []
+  unread.value = 0
+  total.value = 0
+  more.value = false
+  opening = false
+  refresh()
+  timer = setInterval(() => { if (notes.value.length <= 50) refresh() }, 8000)
+})
+onHide(() => stop())
+onUnload(() => stop())
+</script>
+<style>
+@import '../../common/auth.css';
+.portrait { width: 134rpx; height: 134rpx; border-radius: 72rpx; margin-right: 28rpx; }
+.thread { padding: 34rpx 0; }
+.preview { margin-top: 16rpx; }
+.count { background-color: #006238; color: #fff; font-weight: bold; font-size: 26rpx; border-radius: 28rpx; margin-left: 18rpx; padding: 4rpx 14rpx; }
+</style>

@@ -1,0 +1,50 @@
+<template>
+  <scroll-view class="page">
+    <view class="card">
+      <text class="brand">我的信用</text>
+      <text v-if="score>=0" class="title">{{ score }} 分 · {{ score>=90 ? '优秀' : score>=70 ? '良好' : score>=60 ? '一般' : '待改善' }}</text>
+      <text class="hint">初始 80 分，完成订单双方各加 1 分。收到 4–5 星加 1 分，3 星不变，1–2 星减 1 分。违规取消的责任方减 5 分。</text>
+      <button class="secondary" :disabled="busy" @click="refresh">刷新</button>
+      <text class="hint">{{ message }}</text>
+    </view>
+    <view class="card" v-for="item in items" :key="item.id">
+      <text class="brand">订单 #{{ item.orderId }} · {{ item.kind=='completion' ? '履约完成' : item.kind=='review' ? '收到评价' : '违规取消' }}</text>
+      <text class="title">{{ item.previous }} → {{ item.score }} 分</text>
+      <text class="label" v-if="item.stars">{{ item.stars }} 星 · {{ item.text ?? '未填写文字' }}</text>
+      <text class="hint">{{ new Date(item.createdAt).toLocaleString() }} · 规则 V{{ item.ruleVersion }}</text>
+    </view>
+    <button class="secondary" v-if="more" :disabled="busy" @click="older">更早记录</button>
+  </scroll-view>
+</template>
+<script setup>
+import {authRequest} from '../../common/auth'
+type Entry={ id:string,orderId:string,kind:string,stars?:number,text?:string,previous:number,score:number,createdAt:string,ruleVersion:number }
+const items=ref<Entry[]>([])
+const score=ref(-1)
+const message=ref('')
+const busy=ref(false)
+const more=ref(false)
+let id=''
+function load(before:string){
+  if(busy.value)return
+  busy.value=true
+  message.value='加载中…'
+  const query:UTSJSONObject={}
+  if(before!='')query['before']=before
+  if(id!='')query['id']=id
+  authRequest('/credit',query,(body)=>{
+    const list=body['items'] as Entry[]
+    score.value=body['score'] as number
+    items.value=before==''?list:items.value.concat(list)
+    more.value=list.length==50
+    message.value=items.value.length==0?'暂无信用记录':''
+    busy.value=false
+  },(msg)=>{busy.value=false;message.value=msg})
+}
+function refresh(){load('')}
+function older(){load(items.value[items.value.length-1].id)}
+onLoad((params)=>{id=(params['id'] as string)??'';refresh()})
+</script>
+<style>
+@import '../../common/auth.css';
+</style>

@@ -1,0 +1,89 @@
+<template>
+  <scroll-view class="page">
+    <view class="sheet">
+      <view class="navs between">
+        <text class="nav mode" :class="{chosen:!old}" @click="select(false)">新生注册</text>
+        <text class="nav mode" :class="{chosen:old}" @click="select(true)">旧账号核验</text>
+      </view>
+      <text class="section headline">核验校园身份</text>
+      <text class="muted">请填写与校方名册一致的信息</text>
+      <text class="label">姓名</text>
+      <input class="field" v-model="name" placeholder="请输入姓名" :maxlength="64" />
+      <text class="label">学号</text>
+      <input class="field" v-model="number" placeholder="请输入学号" :maxlength="32" />
+      <text class="label">身份证号</text>
+      <view class="input-line">
+        <input class="input" v-model="idNumber" :password="!show" placeholder="请输入 18 位身份证号" :maxlength="18" />
+        <image class="icon" :src="show?'/static/icons/eye.png':'/static/icons/blind.png'" @click="show=!show" />
+      </view>
+      <view v-if="old">
+        <text class="label">原账号密码</text>
+        <input class="field" v-model="previous" :password="true" placeholder="请输入原密码" />
+      </view>
+      <text class="label">设置登录密码</text>
+      <input class="field" v-model="password" @input="error = ''" :password="true" placeholder="至少 8 位，含大小写字母和数字" :maxlength="72" />
+      <view class="row between"><text class="label">确认密码</text>
+        <text v-if="password.length >= 8 && password == repeat" class="small green">两次密码一致</text>
+      </view>
+      <input class="field" v-model="repeat" @input="error = ''" :password="true" placeholder="请再次输入新密码" :maxlength="72" />
+      <view class="row spaced"><image class="mini" src="/static/icons/lock.png" /><text class="muted gap">身份证号仅用于校园身份核验</text></view>
+      <text class="muted tip">{{ old ? '已有昵称会保留。未设置时，姓名将作为初始昵称。' : '姓名将作为初始昵称，其他同学可见。' }}可在“我的”中修改。</text>
+      <text class="demo green">请勿将登录密码交给他人</text>
+      <text v-if="error" class="error">{{ error }}</text>
+      <button class="primary" :disabled="busy" @click="submit">{{ busy ? '核验中…' : '确认核验' }}</button>
+    </view>
+    <image class="garden" src="/static/campus/garden.jpg" mode="scaleToFill" />
+  </scroll-view>
+</template>
+<script setup>
+import { authRequest } from '../../common/auth'
+const old = ref(false)
+const show = ref(false)
+onLoad(p => { old.value = p['mode'] == 'old' })
+function select(value:boolean) {
+  if (busy.value || old.value == value) return
+  old.value = value
+  show.value = false
+  error.value = previous.value = password.value = repeat.value = ''
+}
+const name = ref('')
+const number = ref('')
+const idNumber = ref('')
+const password = ref('')
+const repeat = ref('')
+const previous = ref('')
+const busy = ref(false)
+const error = ref('')
+function submit() {
+  if (busy.value) return
+  if (name.value.trim().length == 0 || number.value.trim().length == 0 || idNumber.value.length != 18) {
+    error.value = '请完整填写姓名、学号和 18 位证件号'
+    return
+  }
+  if (old.value && previous.value == '') { error.value = '请填写原账号密码'; return }
+  if (password.value.length < 8 || password.value == previous.value) { error.value = '请设置至少 8 位且与原密码不同的密码'; return }
+  if (password.value != repeat.value) { error.value = '两次输入的新密码不一致'; return }
+  busy.value = true
+  error.value = ''
+  authRequest('/register', {
+    name: name.value.trim(), number: number.value.trim(),
+    idNumber: idNumber.value, previousPassword: previous.value,
+    newPassword: password.value
+  }, (_) => {
+    previous.value = password.value = repeat.value = ''
+    idNumber.value = ''
+    name.value = number.value = ''
+    uni.redirectTo({url:'/pages/auth/verified'})
+  }, (msg) => {
+    error.value = msg
+    busy.value = false
+  })
+}
+</script>
+<style>
+@import '../../common/auth.css';
+.mode { margin: 0 50rpx; }
+.tip { margin-top: 12rpx; line-height: 38rpx; }
+.headline { font-size: 54rpx; margin: 26rpx 0 8rpx; }
+.garden { width: 100%; height: 238rpx; }
+</style>

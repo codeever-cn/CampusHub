@@ -1,0 +1,105 @@
+<template>
+  <view class="page">
+    <text class="notice">订单 #{{ id }} · 仅限双方沟通，请勿发送密码和证件号</text>
+    <scroll-view class="history" :scroll-into-view="anchor">
+      <button class="secondary" v-if="more" :disabled="loading" @click="previous">查看更早消息</button>
+      <text v-if="!loading && error == '' && rows.length == 0" class="notice">还没有消息，和对方确认交接时间吧。</text>
+      <view v-for="m in rows" :key="m.id" :id="'msg' + m.id">
+        <text class="stamp">#{{ m.id }} · {{ m.mine ? '我' : '对方' }} · {{ new Date(m.createdAt).toLocaleString() }}</text>
+        <view class="line" :class="{ right: m.mine }">
+          <text class="bubble" :class="{ mine:m.mine }">{{ m.text }}</text>
+        </view>
+      </view>
+      <text v-if="loading && rows.length == 0" class="notice">正在读取消息…</text>
+    </scroll-view>
+    <view class="compose">
+      <text class="error" v-if="error != ''" @click="poll">{{ error }} · 点击刷新</text>
+      <text class="error" v-if="sendError != ''">{{ sendError }}</text>
+      <input class="field" :maxlength="500" :disabled="sending" v-model="draft" placeholder="输入消息" @confirm="send" />
+      <button class="primary" :disabled="sending" @click="send">{{ sending ? '正在发送…' : (retry && draft.trim() == lastText ? '重试发送' : '发送') }}</button>
+    </view>
+  </view>
+</template>
+<script setup>
+import { authRequest } from '../../common/auth'
+type Message = {id:string, mine:boolean, text:string, createdAt:string}
+const id = ref('')
+const rows = ref<Message[]>([])
+const anchor = ref('')
+const error = ref('')
+const sendError = ref('')
+const draft = ref('')
+const lastText = ref('')
+const loading = ref(false)
+const more = ref(false)
+const sending = ref(false)
+const retry = ref(false)
+let key = ''
+let generation = 0
+let timer = 0
+let readId = ''
+let visible = false
+function load(older: boolean) {
+  if (loading.value || !visible || id.value == '') return
+  loading.value = true
+  const current = generation
+  const params: UTSJSONObject = {}
+  const list = rows.value
+  if (list.length > 0) {
+    if (older) params['before'] = list[0].id
+    else params['after'] = list[list.length - 1].id
+  }
+  authRequest('/conversations/' + id.value + '/messages',params,(data) => {
+    if (generation != current) return
+    loading.value = false
+    error.value = ''
+    const batch = data['items'] as Message[]
+    if (older || list.length == 0) more.value = batch.length == 50
+    rows.value = older ? batch.concat(list) : list.concat(batch)
+    if (rows.value.length == 0) return
+    const tail = rows.value[rows.value.length - 1].id
+    if (batch.length > 0) nextTick(() => { anchor.value = 'msg' + (older ? list[0].id : tail) })
+    if (readId != tail) {
+      authRequest('/conversations/' + id.value + '/read',{messageId:tail},(_) => {
+        if (generation == current) readId = tail
+      },(msg) => { if (generation == current) error.value = msg })
+    }
+  },(msg) => { if (current == generation) {loading.value = false; error.value = msg} })
+}
+function previous() { load(true) }
+function poll() { load(false) }
+function send() {
+  if (sending.value) return
+  const text = draft.value.trim()
+  if (text == '') {sendError.value = '消息不能为空'; return}
+  if (key == '' || lastText.value != text) {
+    key = 'msg-' + Date.now().toString() + '-' + Math.floor(Math.random() * 1000000000).toString()
+    lastText.value = text
+  }
+  sending.value = true
+  sendError.value = ''
+  authRequest('/conversations/' + id.value + '/messages',{clientMsgId:key,text:text},(_) => {
+    sending.value = false
+    draft.value = ''
+    key = ''
+    retry.value = false
+    poll()
+  },(msg) => {sending.value = false; retry.value = true; sendError.value = msg})
+}
+function stop() { visible = false; generation++; loading.value = false; clearInterval(timer) }
+onLoad((options) => { id.value = options['id'] as string })
+onShow(() => {stop(); visible = true; poll(); timer = setInterval(() => poll(),3000)})
+onHide(() => stop())
+onUnload(() => stop())
+</script>
+<style>
+@import '../../common/auth.css';
+.history { flex:1; background-color:#f4f8f4; padding: 0 16px; }
+.notice { padding: 14px; color: #516778; font-size: 13px; text-align: center; }
+.stamp { color: #657685; font-size: 12px; text-align: center; margin: 12px; }
+.line { flex-direction: row; margin-bottom: 8px; }
+.right { justify-content: flex-end; }
+.bubble { max-width: 280px; flex-shrink: 1; padding: 12px; border-radius: 14px; background-color: #ffffff; color: #142319; }
+.mine { color: #ffffff; background-color:#006238; }
+.compose { padding: 16px; background-color:#ffffff; }
+</style>

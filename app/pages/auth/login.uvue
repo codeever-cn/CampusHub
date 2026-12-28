@@ -1,0 +1,74 @@
+<template>
+  <scroll-view class="page">
+    <view :style="{height:inset+'px'}"></view>
+    <view class="hero">
+      <image class="clock" src="/static/campus/clock.jpg" mode="scaleToFill" />
+      <view class="row wordmark">
+        <image class="logo" src="/static/icons/mark.png" />
+        <text class="heading green gap">同窗集</text>
+      </view>
+    </view>
+    <view class="sheet">
+      <text class="heading">欢迎回来</text>
+      <text class="body intro">使用学号登录同窗集</text>
+      <view class="input-line">
+        <image class="icon" src="/static/icons/card.png" />
+        <input class="input gap" v-model="number" placeholder="请输入学号" :maxlength="32" />
+      </view>
+      <view class="input-line spaced">
+        <image class="icon" src="/static/icons/lock.png" />
+        <input class="input gap" v-model="password" :password="!show" placeholder="请输入密码" confirm-type="go" @confirm="login" />
+        <image class="icon" :src="show?'/static/icons/blind.png':'/static/icons/eye.png'" @click="show=!show" />
+      </view>
+      <text v-if="error" class="error">{{ error }}</text>
+      <button class="primary submit" :disabled="busy" @click="login">{{ busy ? '登录中…' : '登录' }}</button>
+      <view class="row center spaced" @click="register(false)">
+        <text class="body">新同学？</text><text class="plain">注册并核验身份</text>
+      </view>
+      <text class="plain" @click="register(true)">旧账号重新核验</text>
+    </view>
+  </scroll-view>
+</template>
+<script setup>
+import { authRequest } from '../../common/auth'
+import { statusInset } from '../../common/display'
+const inset = statusInset()
+const show = ref(false)
+const number = ref('')
+const password = ref('')
+const busy = ref(false)
+const error = ref('')
+function register(old: boolean) {
+  if (busy.value) return
+  show.value = false
+  error.value = ''
+  password.value = ''
+  uni.navigateTo({ url: '/pages/auth/register?mode=' + (old ? 'old' : 'new') })
+}
+function login() {
+  if (busy.value) return
+  if (number.value.trim().length == 0 || password.value.length == 0) {
+    error.value = '请填写学号和密码'
+    return
+  }
+  busy.value = true
+  error.value = ''
+  authRequest('/login', { number: number.value.trim(), password: password.value }, (body) => {
+    password.value = ''
+    busy.value = false
+    uni.reLaunch({ url: body['mustChangePassword'] == true ? '/pages/auth/password' : '/pages/index/index' })
+  }, (msg) => {
+    error.value = msg
+    busy.value = false
+  })
+}
+</script>
+<style>
+@import '../../common/auth.css';
+.hero { height: 490rpx; }
+.clock { width: 100%; height: 100%; }
+.wordmark { position: absolute; left: 54rpx; top: 68rpx; }
+.logo { width: 86rpx; height: 86rpx; }
+.intro { margin: 12rpx 0 56rpx; }
+.submit { margin-top: 76rpx; }
+</style>

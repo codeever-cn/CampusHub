@@ -1,0 +1,206 @@
+<template>
+  <scroll-view class="page">
+    <view class="card">
+      <view class="between">
+        <text class="link" v-if="!orderId" @click="chooseState">{{state?stateName(state):'全部状态'}}  ⌄</text>
+        <text class="strong" v-else>订单 #{{orderId}}</text>
+        <text class="link" @click="refresh">刷新订单</text>
+      </view>
+      <text class="demo">模拟金额，仅供演示</text>
+      <text v-if="message" class="hint">{{ message }}</text>
+    </view>
+    <view class="card" v-for="item in items" :key="item.id + '-' + item.version.toString()">
+      <text class="brand">#{{ item.id }} · {{ item.category=='delivery' ? (item.mine?'配送买家':'配送员') : item.category=='sale' ? (item.mine?'闲置买家':'闲置卖家') : item.category=='skill' ? (item.mine?'技能买家':'服务提供方') : (item.mine ? '我发布的' : '我接的') }} · {{ stateName(item.state) }}</text>
+      <view class="between" @click="timeline(item.id)">
+        <text class="title cut" :lines="2">{{item.title}}</text><image class="mini" src="/static/icons/next.png" />
+      </view>
+      <text class="label">{{ item.category=='sale' ? item.pickup+' · '+(item.deliveryId?'平台配送':item.deliveryMode=='meet'?'见面':'自提') : item.category=='skill' ? item.pickup : item.pickup+' → '+item.destination }} · {{ (item.amountFen / 100).toFixed(2) }} 元</text>
+      <text v-if="item.mine && item.discountFen" class="brand">优惠 {{ ((item.discountFen ?? 0)/100).toFixed(2) }} 元 · 下单实付 {{ ((item.payableFen ?? 0)/100).toFixed(2) }} 元</text>
+      <text class="hint">{{ item.details }}</text>
+      <view v-if="item.deliveryId">
+        <text class="brand">货款 {{ ((item.goodsFen ?? 0)/100).toFixed(2) }} 元 · 运费 {{ ((item.deliveryFen ?? 0)/100).toFixed(2) }} 元</text>
+        <text class="label">取货楼栋 {{ item.origin }} · {{ deliveryProgress(item) }}</text>
+        <text class="hint" v-if="item.state=='active'">{{ item.mine?'确认收货后，货款和运费分别结算给卖家、配送员。':'请与买家约定交接，由配送员取货、提交送达。' }}</text>
+        <button class="secondary" v-if="item.mine" @click="showOrder(item.deliveryId ?? '')">查看配送单 #{{ item.deliveryId }}</button>
+      </view>
+      <view v-if="item.category=='delivery'">
+        <text v-if="item.state=='open'" class="hint">接单截止 {{ new Date(item.deadline).toLocaleString() }}</text>
+        <text v-if="item.state=='active'" class="brand">{{ item.picked?'已取货，配送中':'等待取货' }}</text>
+        <text v-if="item.state=='cancelling'" class="hint">买卖双方正在协商，暂停取货。</text>
+        <text class="hint">运费已计入闲置订单，由买家统一确认收货。取货后如有异常，请提交申诉。</text>
+        <button v-if="item.saleId" class="secondary" @click="showOrder(item.saleId ?? '')">查看闲置订单 #{{ item.saleId }}</button>
+        <button v-if="!item.mine && item.state=='active' && !item.picked" class="primary" :disabled="busy" @click="act(item,'pickup','已从卖家取到商品')">确认取货</button>
+      </view>
+      <text class="hint" v-if="item.category=='sale' && !item.deliveryId">运费 0.00 元 · 请通过订单会话约定交接地点，收货后再确认。</text>
+      <view v-if="item.category=='skill'">
+        <text class="hint">{{ period(item.start ?? '',item.end ?? '') }}</text>
+        <view v-if="item.state=='open' && !item.mine">
+          <button class="primary" :disabled="busy" @click="act(item,'accept','接受预约')">接受预约</button>
+          <button class="secondary" :disabled="busy" @click="act(item,'decline','拒绝预约并解冻')">拒绝预约</button>
+        </view>
+        <view v-if="item.state=='active'">
+          <view v-if="item.proposedStart">
+            <text class="brand">改约待确认 · {{ period(item.proposedStart ?? '',item.proposedEnd ?? '') }}</text>
+            <button v-if="!item.proposedByMe" class="primary" :disabled="busy" @click="act(item,'approve','确认新时段')">同意改约</button>
+            <button class="secondary" :disabled="busy" @click="act(item,'dismiss','保留原约定')">{{ item.proposedByMe?'撤回改约':'拒绝改约' }}</button>
+          </view>
+          <view v-else>
+            <input class="field" placeholder="新开始时间 YYYY-MM-DD HH:mm" @input="note('start'+item.id,$event.detail.value)" />
+            <input class="field" placeholder="新结束时间 YYYY-MM-DD HH:mm" @input="note('end'+item.id,$event.detail.value)" />
+            <button class="secondary" :disabled="busy" @click="act(item,'reschedule','发起改约，等待对方同意')">提出改约</button>
+          </view>
+        </view>
+      </view>
+      <text v-if="item.reviewed" class="hint">已评价</text>
+      <view v-if="item.canReview">
+        <text class="label">评价对方 · 完成后 7 天内仅可提交一次</text>
+        <input class="field" :maxlength="500" placeholder="评价内容（选填）" @input="note('review'+item.id,$event.detail.value)" />
+        <button class="secondary" :disabled="busy" @click="review(item)">选择星级并评价</button>
+      </view>
+      <button class="secondary" :disabled="busy" @click="timeline(item.id)">查看订单进度</button>
+      <button v-if="item.hasChat" class="secondary" @click="chat(item.id)">订单会话</button>
+      <text class="hint" v-if="item.note">交付说明：{{ item.note }}</text>
+      <text v-if="item.state == 'disputed'" class="hint">申诉 #{{ item.caseId }} · 资金已冻结，等待校方裁定</text>
+      <text v-if="item.decision" class="hint">申诉 #{{ item.caseId }} · {{ item.decision == 'continue' ? '继续履约' : item.decision == 'cancel' ? (item.freight=='pay'?'退货款，运费支付配送员':item.freight=='refund'?'货款和运费全退买家':'取消并解冻') : '完成并结算' }} · {{ item.responsibility == 'courier' ? '配送员负责' : item.responsibility == 'none' ? '无责任方' : item.responsibility == 'payer' ? (item.category=='sale'||item.category=='delivery'?'买家负责':'发布者负责') : item.responsibility == 'provider' ? (item.category=='sale'||item.category=='delivery'?'卖家负责':'接单人负责') : '双方负责' }} · {{ item.explanation }}</text>
+      <view v-if="!item.mine && item.state == 'active' && !item.deliveryId && (item.category!='delivery' || item.picked)">
+        <input class="field" placeholder="填写交付说明" :maxlength="500" @input="note(item.id, $event.detail.value)" />
+        <button class="primary" :disabled="busy" @click="act(item,'submit','提交交付')">提交交付</button>
+      </view>
+      <button v-if="item.category!='delivery' && item.mine && item.state == 'submitted'" class="primary" :disabled="busy" @click="act(item,'confirm',item.deliveryId?'确认收货并分别结算货款和运费':'确认交付并全额结算')">{{ item.category=='sale'?'确认收货并结算':'确认交付并结算' }}</button>
+      <button v-if="item.category!='delivery' && !item.picked && (item.state == 'active' || item.state == 'submitted' || (item.state == 'open' && item.mine))" class="secondary" :disabled="busy" @click="act(item,'cancel','取消订单')">{{ item.state == 'open' ? '取消并解冻' : '申请协商取消' }}</button>
+      <view v-if="item.category!='delivery' && item.state == 'cancelling'">
+        <button v-if="item.requested" class="secondary" :disabled="busy" @click="act(item,'withdraw','撤回取消申请')">撤回取消申请</button>
+        <view v-else>
+          <button class="secondary" :disabled="busy" @click="act(item,'agree','同意取消并解冻')">同意取消</button>
+          <button class="secondary" :disabled="busy" @click="act(item,'reject','继续履约')">拒绝取消</button>
+        </view>
+      </view>
+      <view v-if="item.state == 'active' || item.state == 'submitted' || item.state == 'cancelling' || item.state == 'disputed'">
+        <button v-if="caseOrder!=item.id" class="secondary" @click="caseOrder=item.id">{{item.state=='disputed'?'补充材料':'发起申诉'}}</button>
+        <view v-else>
+        <input class="field spaced" placeholder="申诉理由与经过或补充说明（必填）" :maxlength="500" @input="note('reason'+item.id, $event.detail.value)" />
+        <input class="field spaced" placeholder="本单聊天消息编号（选填，校方可见该条）" type="number" @input="note('proof'+item.id, $event.detail.value)" />
+        <button class="secondary" :disabled="busy" @click="act(item,item.state == 'disputed' ? 'supplement' : 'appeal',item.state == 'disputed' ? '向校方补充材料' : '提交申诉并暂停结算')">{{ item.state == 'disputed' ? '补充材料' : '提交申诉' }}</button>
+        </view>
+      </view>
+    </view>
+    <button v-if="more" class="secondary" :disabled="busy" @click="loadMore">加载更早订单</button>
+  </scroll-view>
+</template>
+<script setup>
+import { authRequest } from '../../common/auth'
+import {period,localTime} from '../../common/skills'
+import { stateName } from '../../common/orders'
+import type { Order } from '../../common/orders'
+const items = ref<Order[]>([])
+const orderId = ref('')
+const state = ref('')
+const caseOrder = ref('')
+const states = ['','open','active','submitted','completed','disputed','cancelling','cancelled','expired']
+onLoad((options) => {
+  orderId.value = (options['id'] as string) ?? ''
+  const value = (options['state'] as string) ?? ''
+  if(states.indexOf(value)>=0) state.value=value
+  if(options['appeal']=='1')caseOrder.value=orderId.value
+})
+function chooseState(){
+  if(busy.value)return
+  uni.showActionSheet({itemList:states.map(s=>s==''?'全部状态':stateName(s)),success:r=>{
+    state.value=states[r.tapIndex]
+    items.value=[]
+    more.value=false
+    refresh()
+  }})
+}
+function showOrder(id:string){
+  if(id!='' && !busy.value)uni.navigateTo({url:'/pages/orders/list?id='+id})
+}
+function deliveryProgress(item:Order):string{
+  if(item.deliveryState=='active')return item.picked?'已取货，配送中':'已接单，等待取货'
+  return stateName(item.deliveryState ?? 'open')
+}
+function timeline(id:string){uni.navigateTo({url:'/pages/orders/timeline?id='+id})}
+function chat(id: string) { uni.navigateTo({ url: '/pages/messages/chat?id=' + id }) }
+const busy = ref(false)
+const more = ref(false)
+const message = ref('')
+const notes = new Map<string,string>()
+function note(id: string, value: string) { notes.set(id,value) }
+function failed(msg: string) {
+  busy.value = false
+  message.value = msg
+  uni.showToast({title:msg,icon:'none'})
+}
+function load(before: string) {
+  if (busy.value) return
+  busy.value = true
+  message.value = '正在加载…'
+  const params: UTSJSONObject = {}
+  if (orderId.value != '') params['id'] = orderId.value
+  if (state.value) params['state']=state.value
+  if (before != '') params['before'] = before
+  authRequest('/orders',params,(body) => {
+    const rows = body['items'] as Order[]
+    items.value = before == '' ? rows : items.value.concat(rows)
+    more.value = rows.length == 50
+    message.value = items.value.length == 0 ? '暂无订单' : ''
+    busy.value = false
+  },failed)
+}
+function refresh() {load('')}
+function loadMore() {if (items.value.length > 0) load(items.value[items.value.length - 1].id)}
+function review(item:Order){
+  if(busy.value)return
+  const text=(notes.get('review'+item.id)??'').trim()
+  uni.showActionSheet({itemList:['1 星','2 星','3 星','4 星','5 星'],success:(r)=>{
+    if(busy.value)return
+    busy.value=true
+    const stars=r.tapIndex+1
+    uni.showModal({title:'确认提交 '+stars.toString()+' 星评价',content:item.title+' · 提交后无法更改',success:(res)=>{
+      if(!res.confirm){busy.value=false;return}
+      authRequest('/orders/'+item.id+'/reviews',{stars:stars,text:text},()=>{
+        busy.value=false
+        notes.delete('review'+item.id)
+        refresh()
+      },failed,false,'review-'+item.id)
+    },fail:()=>failed('请重新确认')})
+  }})
+}
+function act(item:Order, action:string, title:string) {
+  if (busy.value) return
+  const start=localTime(notes.get('start'+item.id)??'')
+  const end=localTime(notes.get('end'+item.id)??'')
+  if(action=='reschedule' && (start=='' || end=='' || start>=end)){failed('请填写正确的未来起止时间');return}
+  const proof = (notes.get('proof'+item.id) ?? '').trim()
+  const isCase = action == 'appeal' || action == 'supplement'
+  const detail = isCase ? (notes.get('reason'+item.id) ?? '').trim() : action == 'submit' ? (notes.get(item.id) ?? '').trim() : ''
+  if (isCase && detail == '') {failed('请填写申诉理由');return}
+  if (isCase && proof != '' && !/^[1-9][0-9]{0,18}$/.test(proof)) {failed('请检查聊天消息编号');return}
+  if (action == 'submit' && detail == '') {failed('请先填写交付说明');return}
+  busy.value = true
+  uni.showModal({
+    title:title, content:item.title + ' · 模拟金额，仅供演示',
+    success:(res) => {
+      if (!res.confirm) {busy.value = false; return}
+      const key = action + '-' + item.id + '-' + item.version.toString()
+      const data:UTSJSONObject = {action:action,version:item.version,note:detail}
+      if(action=='reschedule'){data['start']=start;data['end']=end}
+      if (isCase && proof != '') data['evidenceId'] = proof
+      authRequest('/orders/' + item.id + '/actions',data,(_) => {
+        busy.value = false
+        caseOrder.value=''
+        notes.delete(item.id)
+        notes.delete('start'+item.id)
+        notes.delete('end'+item.id)
+        notes.delete('reason'+item.id)
+        notes.delete('proof'+item.id)
+        refresh()
+      },failed,false,key)
+    },fail:() => failed('请重新确认')
+  })
+}
+onShow(() => refresh())
+</script>
+<style>
+@import '../../common/auth.css';
+</style>

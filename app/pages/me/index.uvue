@@ -1,0 +1,96 @@
+<template>
+  <scroll-view class="page">
+    <view class="sheet" :style="{paddingTop:inset+'px'}">
+      <view class="head">
+        <text class="heading">我的</text>
+        <image class="settings" src="/static/icons/settings.png" @click="settings" />
+      </view>
+      <view class="row person" @click="edit">
+        <image class="portrait" :src="avatar(code)" mode="aspectFill" />
+        <view class="grow">
+          <view class="row"><text class="name cut" :lines="1">{{ name }}</text><image class="mini gap" src="/static/icons/edit.png" /></view>
+          <text class="muted spaced">{{ summary }}</text>
+        </view>
+      </view>
+      <button class="secondary" v-if="retry" @click="load">重新加载</button>
+      <view class="tint" @click="wallet">
+        <image class="sprig" src="/static/campus/sprig.png" />
+        <view class="between">
+          <text class="strong">我的钱包</text>
+          <view class="row"><text class="body">账单</text><image class="mini" src="/static/icons/next.png" /></view>
+        </view>
+        <text class="balance">¥ {{ balance }}</text>
+        <text class="small">模拟金额，仅供演示</text>
+      </view>
+      <view class="between orders" @click="orders('')">
+        <text class="section">我的订单</text>
+        <view class="row"><text class="muted">全部</text><image class="mini" src="/static/icons/next.png" /></view>
+      </view>
+      <view class="between separator shortcuts">
+        <view class="center shortcut" v-for="state in states" :key="state" @click="orders(state)">
+          <image class="order-icon" :src="'/static/icons/'+state+'.png'" />
+          <text class="caption">{{ stateName(state) }}</text>
+        </view>
+      </view>
+      <view class="cell" @click="coupons"><image class="icon" src="/static/icons/ticket.png" /><text class="body grow gap">我的优惠券</text><image class="mini" src="/static/icons/next.png" /></view>
+      <view class="cell" @click="favorites"><image class="icon" src="/static/icons/star.png" /><text class="body grow gap">我的收藏</text><image class="mini" src="/static/icons/next.png" /></view>
+      <view class="cell" @click="credit"><image class="icon" src="/static/icons/award.png" /><text class="body grow gap">信用与评价</text><image class="mini" src="/static/icons/next.png" /></view>
+    </view>
+  </scroll-view>
+</template>
+<script setup>
+import { authRequest } from '../../common/auth'
+import type { Profile } from '../../common/campus'
+import {avatar, statusInset} from '../../common/display'
+import {stateName} from '../../common/orders'
+import {yuan} from '../../common/checkout'
+const inset = statusInset()
+const states = ['open','active','submitted','completed']
+const code = ref('leaf')
+const balance = ref('—')
+const name = ref('正在加载…')
+const summary = ref('')
+const restricted = ref(false)
+const retry = ref(false)
+function coupons(){uni.navigateTo({url:'/pages/promotion/detail'})}
+function load() {
+  retry.value = false
+  balance.value = '—'
+  name.value = '正在加载…'
+  summary.value = ''
+  authRequest('/me', {}, (body) => {
+    restricted.value = body['restricted'] == true
+    const p = body['profile'] as Profile
+    code.value = p.avatar
+    name.value = p.nickname
+    const identity = restricted.value ? '账号受限' : body['verified']==true?'已认证':'未认证'
+    summary.value = identity
+    authRequest('/credit', {}, (data) => {
+      summary.value = identity + '  ·  信用 ' + (data['score'] as number).toString()
+    }, (msg) => { summary.value = msg; retry.value = true })
+    authRequest('/wallet', {}, (data) => {
+      balance.value = yuan(data['availableFen'] as number)
+    }, (msg) => { retry.value = true; uni.showToast({title:msg,icon:'none'}) })
+  }, (msg) => { retry.value = true; name.value = '读取失败'; summary.value = msg })
+}
+function edit() { uni.navigateTo({ url: '/pages/me/profile' }) }
+function orders(state:string) { uni.navigateTo({url:'/pages/orders/list?state='+state}) }
+function credit() { uni.navigateTo({ url:'/pages/me/credit' }) }
+function wallet() { uni.navigateTo({ url: '/pages/wallet/index' }) }
+function favorites() { uni.navigateTo({ url: '/pages/me/favorites' }) }
+function settings() { uni.navigateTo({ url: '/pages/me/settings' }) }
+onShow(() => load())
+</script>
+<style>
+@import '../../common/auth.css';
+.settings { width: 58rpx; height: 58rpx; padding: 4rpx; }
+.person { margin: 10rpx 0 46rpx; }
+.portrait { width: 172rpx; height: 172rpx; border-radius: 90rpx; margin-right: 34rpx; }
+.name { font-size: 52rpx; font-weight: bold; color: #101511; }
+.balance { color: #006238; font-size: 72rpx; font-weight: bold; margin: 10rpx 0; }
+.orders { margin: 48rpx 0 30rpx; }
+.shortcuts { padding-bottom: 38rpx; margin-bottom: 12rpx; }
+.shortcut { width: 144rpx; }
+.order-icon { width: 56rpx; height: 56rpx; }
+.caption { margin-top: 12rpx; font-size: 31rpx; color: #181b19; }
+</style>

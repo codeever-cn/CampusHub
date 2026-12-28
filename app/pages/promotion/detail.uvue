@@ -1,0 +1,141 @@
+<template>
+  <scroll-view class="page">
+    <view class="sheet">
+      <view class="navs between" v-if="!id">
+        <text class="nav" v-for="(label,i) in tabs" :key="label" :class="{chosen:i==tab}" @click="tab=i">{{label}}</text>
+      </view>
+      <text class="empty" v-if="message">{{message}}</text>
+      <button class="secondary" v-if="message && !busy" @click="load">重新加载</button>
+      <view v-if="!id">
+        <text v-if="!message && visible.length==0" class="empty">暂无{{tabs[tab]}}的优惠券</text>
+        <view class="ticket row" :class="{gold:item.scope=='skill',inactive:tab!=0}" v-for="item in visible" :key="item.id" @click="rules(item)">
+          <image class="branch" src="/static/campus/sprig.png" />
+          <view class="notch left"></view><view class="notch right"></view>
+          <view class="value center">
+            <text class="money" :lines="1">¥{{yuan(item.valueFen)}}</text>
+            <text class="small">满 {{yuan(item.thresholdFen)}} 元可用</text>
+          </view>
+          <view class="grow copy">
+            <text class="strong cut" :lines="1">{{item.title}}</text>
+            <text class="muted">{{scopeLabel(item.scope)}}</text>
+            <text class="small">有效期至 {{shortDate(item.end)}}</text>
+          </view>
+        </view>
+        <view class="row center tip"><image class="mini" src="/static/icons/completed.png" /><text class="body gap">下单时自动抵扣一张最优惠的券</text></view>
+        <text class="demo">模拟金额，仅供演示</text>
+      </view>
+      <view v-else v-for="item in items" :key="item.id">
+        <view class="hero">
+          <image class="art" src="/static/campus/lake.jpg" mode="aspectFill" />
+          <view class="warm"></view>
+          <text class="section cut" :lines="2">{{item.title}}</text>
+          <view v-if="item.scope!='activity'">
+            <text class="amount">¥{{yuan(item.valueFen)}}</text>
+            <text class="body">满 {{yuan(item.thresholdFen)}} 元可用</text>
+          </view>
+        </view>
+        <view class="cell between"><text class="label-name">适用范围</text><text class="muted">{{scopeLabel(item.scope)}}</text></view>
+        <view class="cell between"><text class="label-name">适用校区</text><text class="muted">{{campusName(item.campus)}}</text></view>
+        <view class="cell between"><text class="label-name">有效期至</text><text class="muted">{{shortDate(item.end)}} {{time(item.end)}}</text></view>
+        <view v-if="item.scope!='activity'">
+          <view class="cell between"><text class="label-name">领取限制</text><text class="muted">每人限领 {{item.perUser}} 张 · 剩余 {{item.quota-item.claimed}} 张</text></view>
+          <text class="strong spaced">使用说明</text>
+          <text class="body spaced">•  下单自动抵扣，不可叠加</text>
+          <text class="body">•  配送费不计入门槛和抵扣</text>
+          <text class="body">•  优惠后至少支付 0.01 元</text>
+        </view>
+        <text class="muted spaced">{{item.body}}</text>
+        <text class="small">活动开始 {{shortDate(item.start)}} {{time(item.start)}}</text>
+        <view v-if="item.scope!='activity'">
+          <text class="demo">模拟金额，仅供演示</text>
+          <button class="primary" :disabled="busy || item.mine>=item.perUser || item.claimed>=item.quota" @click="claim(item)">{{ item.mine>=item.perUser?'已达领取上限':item.claimed>=item.quota?'已领完':busy?'正在领取…':'立即领取' }}</button>
+        </view>
+        <text class="plain" @click="mine">我的优惠券  ›</text>
+      </view>
+    </view>
+  </scroll-view>
+</template>
+<script setup>
+import {authRequest} from '../../common/auth'
+import {newKey} from '../../common/skills'
+import {scopeLabel,offerText} from '../../common/promotion'
+import type {Campaign} from '../../common/promotion'
+import {shortDate,stamp} from '../../common/display'
+import {yuan} from '../../common/checkout'
+import type {Campus} from '../../common/campus'
+const campuses=ref<Campus[]>([])
+const tab=ref(0)
+const tabs=['可使用','已使用','已过期']
+const states=['available','used','expired']
+function time(value:string):string { return stamp(value).slice(-5) }
+function campusName(code:string):string {
+  const c=campuses.value.find(v=>v.code==code)
+  return c==null?code:c.name
+}
+function rules(item:Campaign){
+  uni.showModal({title:item.title,content:tabs[tab.value]+' · '+campusName(item.campus)+'\n'+offerText(item)+'\n有效期至 '+shortDate(item.end)+' '+time(item.end)+'\n单笔自动抵扣一张，不含配送费。',showCancel:false})
+}
+const id=ref('')
+const items=ref<Campaign[]>([])
+const visible = computed(()=>items.value.filter(item=>item.state==states[tab.value]))
+const busy=ref(false)
+const message=ref('')
+let key=''
+function mine(){uni.navigateTo({url:'/pages/promotion/detail'})}
+function fail(msg:string){busy.value=false;message.value=msg}
+function load(){
+  if(busy.value)return
+  busy.value=true
+  message.value='读取中…'
+  items.value=[]
+  const params:UTSJSONObject={}
+  if(id.value)params['id']=id.value
+  authRequest(id.value?'/banners':'/coupons',params,(body)=>{
+    items.value=body['items'] as Campaign[]
+    if(id.value && items.value.length>0)uni.setNavigationBarTitle({title:items.value[0].scope=='activity'?'校园活动':'优惠券详情'})
+    busy.value=false
+    message.value=items.value.length>0?'':id.value?'已下架或不在活动期内':'暂无优惠券'
+  },fail)
+}
+function claim(b:Campaign){
+  if(busy.value)return
+  busy.value=true
+  if(!key)key=newKey()
+  authRequest('/coupons/'+b.id+'/claim',{},()=>{
+    key=''
+    busy.value=false
+    uni.showToast({title:'已领取'})
+    load()
+  },fail,false,key,()=>{key=''})
+}
+onLoad(p=>{
+  id.value=(p['id'] as string)??''
+  if(id.value)uni.setNavigationBarTitle({title:'活动详情'})
+  authRequest('/campuses',{},body=>{campuses.value=body['items'] as Campus[]},()=>{})
+  load()
+})
+</script>
+<style>
+@import '../../common/auth.css';
+.nav { margin-right: 0; }
+.ticket { margin-top: 34rpx; min-height: 232rpx; border: 1px solid #daeada; border-radius: 24rpx; background-color: #f1f8f1; overflow: hidden; }
+.branch { position: absolute; right: -10rpx; top: -10rpx; width: 140rpx; height: 74rpx; opacity: 0.6; }
+.gold { border-color: #faf0d9; background-color: #fffaf0; }
+.inactive { opacity: 0.68; background-color: #f4f4f4; }
+.notch { position: absolute; top: 94rpx; height: 46rpx; width: 46rpx; border-radius: 26rpx; background-color: #ffffff; }
+.left { left: -24rpx; }
+.right { right: -24rpx; }
+.value { width: 41%; height: 168rpx; border-right: 1px dashed #b8d3bd; }
+.money { font-size: 59rpx; margin-bottom: 14rpx; }
+.copy { padding: 32rpx 14rpx 22rpx 32rpx; }
+.muted { margin: 8rpx 0; }
+.tip { margin-top: 84rpx; }
+.hero { height: 320rpx; overflow: hidden; padding: 0 32rpx; margin: 38rpx 0 28rpx; border-radius: 24rpx; justify-content: center; }
+.art { width: 62%; height: 100%; position: absolute; right: 0; top: 0; }
+.warm { width: 100%; height: 100%; position: absolute; top: 0; left: 0; background-color: rgba(255,233,177,0.24); }
+.section { width: 64%; }
+.amount { font-size: 74rpx; font-weight: bold; margin: 8rpx 0; color: #006238; }
+.cell { min-height: 84rpx; }
+.label-name { color: #141a17; font-weight: bold; font-size: 33rpx; }
+.body { font-size: 32rpx; }
+</style>

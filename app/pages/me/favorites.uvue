@@ -1,0 +1,50 @@
+<template>
+  <scroll-view class="page">
+    <view class="card">
+      <text class="title">收藏的技能</text>
+      <text v-if="busy" class="hint">处理中…</text>
+      <text v-if="!busy && error == '' && items.length == 0" class="hint">暂无收藏</text>
+      <text v-if="error != ''" class="error">{{ error }}</text>
+      <button v-if="error != ''" class="secondary" @click="load">重新加载</button>
+      <view v-for="item in items" :key="item.skillId">
+        <text class="label">{{ item.available ? item.title : '已下架，收藏已失效' }}</text>
+        <button v-if="item.available" class="secondary" :disabled="busy" @click="openSkill(item.skillId)">查看技能与预约</button>
+        <button class="secondary" :disabled="busy" @click="remove(item.skillId)">取消收藏</button>
+      </view>
+    </view>
+  </scroll-view>
+</template>
+<script setup>
+import { authRequest } from '../../common/auth'
+type Favorite = { skillId: string, title: string, available: boolean }
+const items = ref<Favorite[]>([])
+const error = ref('')
+const busy = ref(false)
+function openSkill(id:string){ uni.navigateTo({url:'/pages/skill/list?id='+id}) }
+function fail(msg: string) {
+  busy.value = false
+  error.value = msg
+}
+function load() {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  authRequest('/favorites', {}, (data) => {
+    items.value = data['items'] as Favorite[]
+    busy.value = false
+  }, fail)
+}
+function remove(id: string) {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  authRequest('/favorites', { skillId: id, saved: false }, (_) => {
+    items.value = items.value.filter((item) => item.skillId != id)
+    busy.value = false
+  }, fail)
+}
+onShow(() => load())
+</script>
+<style>
+@import '../../common/auth.css';
+</style>

@@ -1,0 +1,126 @@
+<template>
+  <scroll-view class="page">
+    <view class="card">
+      <text class="brand">技能服务 · 模拟金额，仅供演示</text>
+      <text class="title">{{ id==''?'发布技能卡':'编辑技能卡' }}</text>
+      <text class="hint">{{ message }}</text>
+      <text v-if="publishHint!=''" class="hint">{{publishHint}}</text>
+      <button v-if="!ready && !busy" class="secondary" @click="load">重新加载</button>
+      <view v-if="ready">
+        <input class="field" v-model="title" :maxlength="60" :placeholder="copyText('title','服务名称')" />
+        <input class="field" v-model="content" :maxlength="500" :placeholder="copyText('content','服务内容、交付标准与范围')" />
+        <input class="field" v-model="price" type="digit" :placeholder="copyText('price','每次价格（元）')" />
+        <text class="label">技能标签</text>
+        <button class="secondary" @click="chooseTag">{{ tag || '选择标签' }}</button>
+        <text class="label">服务区域</text>
+        <button class="secondary" @click="choosePlace">{{ label || '选择校区和楼栋' }}</button>
+        <text class="label">可约时段（本地时间）</text>
+        <button class="secondary" v-for="slot in slots" :key="slot.start" @click="remove(slot.start)">{{ period(slot.start,slot.end) }} · 移除</button>
+        <input class="field" v-model="start" :placeholder="copyText('start','开始 YYYY-MM-DD HH:mm')" />
+        <input class="field" v-model="end" :placeholder="copyText('end','结束 YYYY-MM-DD HH:mm')" />
+        <button class="secondary" @click="append">添加时段</button>
+        <text class="hint">修改不会改变已有订单的服务内容和价格。</text>
+        <button class="primary" :disabled="busy" @click="save">保存并上架</button>
+      </view>
+    </view>
+  </scroll-view>
+</template>
+<script setup>
+import {loadPublishCopy} from '../../common/publish'
+const copy=ref<UTSJSONObject>({})
+const publishHint=ref('')
+function copyText(key:string, fallback:string):string {
+  const value=copy.value[key]
+  return value==null?fallback:value as string
+}
+function readCopy(kind:string){
+  loadPublishCopy(kind,(version)=>{copy.value=version.labels;publishHint.value=version.hint})
+}
+import {authRequest} from '../../common/auth'
+import {localTime,period,newKey} from '../../common/skills'
+import type {SkillCard,Slot} from '../../common/skills'
+import type {Campus} from '../../common/campus'
+import {fen} from '../../common/orders'
+const id=ref('')
+const title=ref('')
+const content=ref('')
+const tag=ref('')
+const price=ref('')
+const label=ref('')
+const start=ref('')
+const end=ref('')
+const slots=ref<Slot[]>([])
+const busy=ref(false)
+const ready=ref(false)
+const message=ref('')
+let version=0
+let building=''
+let key=''
+let fingerprint=''
+let tags:string[]=[]
+const codes:string[]=[]
+const names:string[]=[]
+function fail(msg:string){busy.value=false;message.value=msg;uni.showToast({title:msg,icon:'none'})}
+function done(){ready.value=true;busy.value=false;message.value=''}
+function load(){
+  if(busy.value)return
+  busy.value=true
+  message.value='正在加载…'
+  authRequest('/skill-tags',{},(result)=>{
+    tags=result['items'] as string[]
+    authRequest('/campuses',{},(body)=>{
+      const list=body['items'] as Campus[]
+      names.length=0
+      codes.length=0
+      list.forEach((c)=>c.buildings.forEach((b)=>{
+        names.push(c.name+' · '+b.area+' · '+b.name)
+        codes.push(b.code)
+      }))
+      if(tags.length==0 || names.length==0){fail('暂无可选标签或楼栋，请联系校方');return}
+      if(id.value==''){done();return}
+      authRequest('/skills',{mine:true,id:id.value},(data)=>{
+        const rows=data['items'] as SkillCard[]
+        if(rows.length==0){fail('找不到本人技能卡');return}
+        const card=rows[0]
+        version=card.version
+        title.value=card.title
+        price.value=(card.priceFen/100).toFixed(2)
+        content.value=card.content
+        slots.value=card.slots
+        if(tags.indexOf(card.tag)>=0)tag.value=card.tag
+        if(codes.indexOf(card.building)>=0){building=card.building;label.value=names[codes.indexOf(building)]}
+        done()
+      },fail)
+    },fail)
+  },fail)
+}
+function chooseTag(){uni.showActionSheet({itemList:tags,success:(r)=>{tag.value=tags[r.tapIndex]}})}
+function choosePlace(){uni.showActionSheet({itemList:names,success:(r)=>{building=codes[r.tapIndex];label.value=names[r.tapIndex]}})}
+function remove(time:string){slots.value=slots.value.filter((s)=>s.start!=time)}
+function append(){
+  const a=localTime(start.value)
+  const b=localTime(end.value)
+  if(a=='' || b=='' || a>=b){fail('请填写正确的未来起止时间');return}
+  for(const s of slots.value){
+    if(Date.parse(s.start)<Date.parse(b) && Date.parse(a)<Date.parse(s.end)){fail('时段重叠');return}
+  }
+  slots.value.push({start:a,end:b})
+  start.value=end.value=message.value=''
+}
+function save(){
+  if(busy.value)return
+  const amount=fen(price.value)
+  if(title.value.trim()=='' || content.value.trim()=='' || tag.value=='' || building=='' || amount<=0){fail('请补全服务内容、标签、价格和楼栋');return}
+  if(slots.value.length==0 || start.value!='' || end.value!=''){fail('请先添加时段或清空未添加的时间');return}
+  const data:UTSJSONObject={title:title.value,content:content.value,priceFen:amount,tag:tag.value,building:building,slots:slots.value,version:version}
+  if(id.value!='')data['id']=id.value
+  const next=JSON.stringify(data)
+  if(next!=fingerprint){fingerprint=next;key=newKey()}
+  busy.value=true
+  authRequest('/skills',data,()=>{uni.navigateBack();uni.showToast({title:'已上架'})},fail,false,key)
+}
+onLoad((params)=>{readCopy('skill');id.value=(params['id'] as string)??'';load()})
+</script>
+<style>
+@import '../../common/auth.css';
+</style>

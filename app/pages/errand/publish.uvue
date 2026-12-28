@@ -1,0 +1,138 @@
+<template>
+  <scroll-view class="page">
+    <view class="sheet">
+      <view class="navs">
+        <text v-for="(label,i) in categories" :key="label" class="nav" :class="{chosen:type==i}" @click="category(i)">{{ label }}</text>
+        <view class="grow"></view><text class="small">{{campusName}}</text>
+      </view>
+      <view class="separator">
+        <input class="subject" v-model="title" :maxlength="60" :placeholder="copyText('title','填写跑腿标题')" />
+        <text class="hint" v-if="!title">标题公开，请勿填写详细地址或身份信息</text>
+        <text class="hint" v-if="publishHint!=''">{{publishHint}}</text>
+      </view>
+      <view class="row separator">
+        <view class="center track"><view class="dot"></view><view class="line"></view><view class="ring"></view></view>
+        <view class="grow">
+          <view class="cell" @click="place(true)">
+            <text class="body">{{copyText('pickup','取件位置')}}</text>
+            <text class="strong grow address" :lines="1">{{pickup<0?'选择楼栋':names[pickup]}}</text>
+            <image class="mini" src="/static/icons/next.png" />
+          </view>
+          <view class="cell" @click="place(false)">
+            <text class="body">{{copyText('destination','送达位置')}}</text>
+            <text class="strong grow address" :lines="1">{{destination<0?'选择楼栋':names[destination]}}</text>
+            <image class="mini" src="/static/icons/next.png" />
+          </view>
+        </view>
+      </view>
+      <view class="cell">
+        <text class="body">{{copyText('details','交接说明')}}</text>
+        <input class="input right" v-model="details" :maxlength="500" placeholder="仅双方可见" />
+        <image class="mini" src="/static/icons/next.png" />
+      </view>
+      <view class="cell">
+        <text class="body">{{copyText('minutes','接单有效期')}}</text>
+        <input class="input right" v-model="minutes" type="number" :maxlength="6" />
+        <text class="muted">分钟</text>
+      </view>
+      <view class="center reward">
+        <text class="strong">{{copyText('price','跑腿报酬')}}</text>
+        <view class="row center spaced">
+          <text class="amount">¥</text>
+          <input class="price" :style="{width:priceWidth}" v-model="price" type="digit" placeholder="0.00" @blur="formatPrice" />
+        </view>
+        <text class="demo">模拟金额，仅供演示</text>
+      </view>
+      <text class="error" v-if="error">{{error}}</text>
+      <button v-if="names.length==0 && !busy" class="secondary" @click="load">重新加载地点</button>
+      <button class="primary" :disabled="busy || names.length==0" @click="publish">{{busy?'正在处理…':'下一步，确认订单'}}</button>
+    </view>
+  </scroll-view>
+</template>
+<script setup>
+import {loadPublishCopy} from '../../common/publish'
+const copy=ref<UTSJSONObject>({})
+const publishHint=ref('')
+function copyText(key:string, fallback:string):string {
+  const value=copy.value[key]
+  return value==null?fallback:value as string
+}
+function readCopy(kind:string){
+  loadPublishCopy(kind,(version)=>{copy.value=version.labels;publishHint.value=version.hint})
+}
+import {newAttempt,checkout,yuan} from '../../common/checkout'
+import { authRequest } from '../../common/auth'
+import { fen, types } from '../../common/orders'
+import type { Campus } from '../../common/campus'
+const categories=computed(()=>[copyText('take','代取'),copyText('buy','代买'),copyText('other','其他')])
+function formatPrice(){
+  const value=fen(price.value)
+  if(value>=0) price.value=yuan(value)
+}
+const title = ref('')
+const details = ref('')
+const price = ref('')
+const priceWidth = computed(()=>Math.min(520, Math.max(1,price.value==''?4:price.value.length)*53+12).toString()+'rpx')
+const minutes = ref('60')
+const names = ref<string[]>([])
+const codes = ref<string[]>([])
+const pickup = ref(-1)
+const destination = ref(-1)
+const type = ref(0)
+const error = ref('')
+const busy = ref(false)
+const campusName = ref('')
+let code = ''
+const attempt=newAttempt()
+function fail(msg: string) { error.value = msg; busy.value = false }
+function load() {
+  if (busy.value) return
+  busy.value = true
+  authRequest('/campuses', {}, (body) => {
+    const items = body['items'] as Campus[]
+    items.forEach((c) => {
+      if (c.code == code) {
+        campusName.value = c.name
+        names.value = c.buildings.map((b) => b.area + ' · ' + b.name)
+        codes.value = c.buildings.map((b) => b.code)
+      }
+    })
+    fail(names.value.length == 0 ? '没有可用楼栋，请返回切换校区' : '')
+  }, fail)
+}
+function category(i:number) { if(!busy.value) type.value=i }
+function place(start: boolean) {
+  if (busy.value || names.value.length == 0) return
+  uni.showActionSheet({itemList:names.value, success:(res) => {
+    if (start) pickup.value = res.tapIndex
+    else destination.value = res.tapIndex
+  }})
+}
+function publish() {
+  if (busy.value) return
+  const amount = fen(price.value)
+  if (amount <= 0 || !/^[1-9][0-9]{0,5}$/.test(minutes.value) || pickup.value < 0 || destination.value < 0 || title.value.trim() == '' || details.value.trim() == '') {
+    fail('请填写完整信息，报酬须为正数且最多两位小数')
+    return
+  }
+  const data: UTSJSONObject = {title:title.value, details:details.value, category:types[type.value], pickup:codes.value[pickup.value], destination:codes.value[destination.value], amountFen:amount}
+  busy.value=true
+  checkout(attempt,'/errands',{kind:'errand',pickup:codes.value[pickup.value],amountFen:amount},data,title.value,parseInt(minutes.value,10),
+    ()=>uni.redirectTo({url:'/pages/orders/list',fail:()=>fail('已发布，请在我的订单查看')}),fail,()=>{busy.value=false})
+}
+onLoad((options) => { readCopy('errand'); code = options['campus'] as string; load() })
+</script>
+<style>
+@import '../../common/auth.css';
+.subject { height: 136rpx; font-size: 50rpx; font-weight: bold; color: #141914; }
+.cell { min-height: 120rpx; }
+.track { width: 62rpx; margin-right: 16rpx; }
+.dot { width: 26rpx; height: 26rpx; border-radius: 15rpx; background-color: #006238; }
+.line { height: 94rpx; border-left: 1px dashed #006238; }
+.ring { width: 26rpx; height: 26rpx; border-radius: 15rpx; border: 3px solid #006238; }
+.address { margin-left: 38rpx; text-overflow: ellipsis; }
+.right { margin: 0 12rpx; text-align: right; color: #505751; }
+.reward { padding-top: 76rpx; }
+.amount { font-size: 86rpx; font-weight: bold; color: #006238; }
+.price { width: 355rpx; height: 110rpx; font-size: 82rpx; text-align: center; color: #006238; font-weight: bold; }
+</style>

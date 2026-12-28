@@ -10,6 +10,15 @@
 				(coverSupport ? ', viewport-fit=cover' : '') + '" />')
 		</script>
 		<title></title>
+		<!-- 网页演示离线使用，停用框架在屏幕外预加载的远程标题栏阴影。 -->
+		<style>
+			body::after { animation: none !important; }
+			body, input, textarea, uni-text, uni-button {
+				font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+			}
+			uni-page-head .uni-page-head__title { font-size: clamp(19px, 5.4vw, 24px); }
+			uni-tabbar .uni-tabbar__label { font-size: 13px !important; }
+		</style>
 		<!--preload-links-->
 		<!--app-context-->
 	</head>

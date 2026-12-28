@@ -1,0 +1,126 @@
+<template>
+  <scroll-view class="page">
+    <view class="card">
+      <text class="brand">校园墙 · 本校可见</text>
+      <text class="title">{{ selling?'发布闲置':'写吐槽' }}</text>
+      <text class="hint">请勿公开证件号、学号、联系方式或详细交接点。</text>
+      <text v-if="publishHint!=''" class="hint">{{publishHint}}</text>
+      <view v-if="selling">
+        <text class="label">物品名称</text>
+        <input class="field" v-model="title" :maxlength="60" :placeholder="copyText('title','例如 高等数学教材')" />
+        <text class="label">成色</text>
+        <input class="field" v-model="condition" :maxlength="30" :placeholder="copyText('condition','例如 九成新，有少量笔记')" />
+        <text class="label">售价（元） · 模拟金额，仅供演示</text>
+        <input class="field" type="digit" v-model="price" :placeholder="copyText('price','0.00')" />
+        <text class="label">交付校区</text>
+        <button class="secondary" :disabled="busy" @click="choose">{{ campusName || '选择校区' }}</button>
+        <text class="label">交付方式（可多选）</text>
+        <button class="secondary" @click="meet=!meet">{{ meet?'✓ 已选':'未选' }} · 线下见面</button>
+        <button class="secondary" @click="pickup=!pickup">{{ pickup?'✓ 已选':'未选' }} · 自提</button>
+        <button class="secondary" :disabled="busy" @click="selectOrigin">{{ originName?'✓ 已选 · 平台配送 · '+originName:'未选 · 平台配送（选择取货楼栋）' }}</button>
+        <text v-if="originName" class="hint">取货楼栋对接单大厅公开。再次点击可改选或取消配送。</text>
+      </view>
+      <text class="label">{{ selling?'物品描述':'正文' }}</text>
+      <textarea class="body" v-model="body" :maxlength="1000" :placeholder="copyText('body',selling?'说明物品情况、瑕疵和配件':'分享校园生活中的一件事…')" />
+      <text class="hint">{{ body.length }} / 1000</text>
+      <text class="error" v-if="error!=''">{{ error }}</text>
+      <button v-if="selling && campuses.length==0" class="secondary" :disabled="busy" @click="load">{{ busy?'读取中…':'重新读取校区' }}</button>
+      <button class="primary" :disabled="busy" @click="publish">发布到校园墙</button>
+    </view>
+  </scroll-view>
+</template>
+<script setup>
+import {loadPublishCopy} from '../../common/publish'
+const copy=ref<UTSJSONObject>({})
+const publishHint=ref('')
+function copyText(key:string, fallback:string):string {
+  const value=copy.value[key]
+  return value==null?fallback:value as string
+}
+function readCopy(kind:string){
+  loadPublishCopy(kind,(version)=>{copy.value=version.labels;publishHint.value=version.hint})
+}
+import {authRequest} from '../../common/auth'
+import {fen} from '../../common/orders'
+import {newKey} from '../../common/skills'
+import type {Campus} from '../../common/campus'
+const selling=ref(false)
+const title=ref('')
+const body=ref('')
+const condition=ref('')
+const price=ref('')
+const campuses=ref<Campus[]>([])
+const campusName=ref('')
+const meet=ref(false)
+const pickup=ref(false)
+const originName=ref('')
+let origin=''
+const busy=ref(false)
+const error=ref('')
+let campus=''
+let fingerprint=''
+let key=''
+function fail(msg:string){busy.value=false;error.value=msg}
+function load(){
+  if(busy.value)return
+  busy.value=true
+  authRequest('/campuses',{},(data)=>{
+    campuses.value=data['items'] as Campus[]
+    busy.value=false
+    error.value=campuses.value.length==0?'本校暂未设置校区':''
+  },fail)
+}
+function choose(){
+  if(campuses.value.length==0){load();return}
+  uni.showActionSheet({itemList:campuses.value.map((c)=>c.name),success:(res)=>{
+    const selected=campuses.value[res.tapIndex]
+    if(campus!=selected.code){origin='';originName.value=''}
+    campus=selected.code
+    campusName.value=selected.name
+  }})
+}
+function selectOrigin(){
+  if(!campus){fail('请先选择交付校区');return}
+  const selected=campuses.value.find(c=>c.code==campus)
+  if(selected==null || selected.buildings.length==0){fail('校区暂无可用楼栋，请换个校区');return}
+  const buildings=selected.buildings
+  const names=buildings.map(b=>b.area+' · '+b.name)
+  names.push('不提供配送')
+  uni.showActionSheet({itemList:names,success:(result)=>{
+    const i=result.tapIndex
+    origin=i<buildings.length?buildings[i].code:''
+    originName.value=origin?names[i]:''
+    error.value=''
+  }})
+}
+function publish(){
+  if(busy.value)return
+  if(body.value.trim()==''){fail('请填写正文或物品描述');return}
+  const data:UTSJSONObject={kind:selling.value?'item':'talk',body:body.value.trim()}
+  if(selling.value){
+    const amount=fen(price.value)
+    if(!title.value.trim() || !condition.value.trim() || amount<=0 || !campus || (!meet.value && !pickup.value && !origin)){
+      fail('请填写物品名称、成色、正数售价，选择校区和至少一种交付方式');return
+    }
+    data['title']=title.value.trim()
+    data['condition']=condition.value.trim()
+    data['priceFen']=amount
+    data['campus']=campus
+    data['meet']=meet.value
+    data['pickup']=pickup.value
+    if(origin)data['origin']=origin
+  }
+  const next=JSON.stringify(data)
+  if(next!=fingerprint){key=newKey();fingerprint=next}
+  busy.value=true
+  authRequest('/posts',data,()=>{
+    uni.navigateBack()
+    uni.showToast({title:'已发布'})
+  },fail,false,key)
+}
+onLoad((params)=>{selling.value=params['kind']=='item';readCopy(selling.value?'item':'talk');if(selling.value)load()})
+</script>
+<style>
+@import '../../common/auth.css';
+.body { height:150px; background-color:#eef5ef; padding:12px; font-size:16px; border-radius:10px; }
+</style>

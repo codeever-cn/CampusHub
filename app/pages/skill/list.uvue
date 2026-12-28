@@ -1,0 +1,125 @@
+<template>
+  <scroll-view class="page">
+    <view class="card">
+      <text class="brand">接单大厅 · 模拟金额，仅供演示</text>
+      <text class="title">{{ mine ? '我的技能卡' : '付费技能服务' }}</text>
+      <button class="primary" :disabled="busy" @click="edit('')">发布技能服务</button>
+      <button class="secondary" :disabled="busy" @click="toggle">{{ mine ? '返回技能大厅' : '管理我的技能卡' }}</button>
+      <view v-if="!mine && id==''">
+        <text class="hint">{{ building!=''?'已按楼栋筛选':campus!=''?'当前校区':'本校全部校区' }}</text>
+        <input class="field" v-model="search" placeholder="服务名称" />
+        <input class="field" v-model="tag" placeholder="技能标签，如摄影" />
+        <input class="field" v-model="area" placeholder="区域，如教学区" />
+        <input class="field" v-model="min" type="digit" placeholder="最低价格（元）" />
+        <input class="field" v-model="max" type="digit" placeholder="最高价格（元）" />
+        <input class="field" v-model="credit" type="number" placeholder="最低信用分（0–100）" />
+        <input class="field" v-model="at" placeholder="可约时间 YYYY-MM-DD HH:mm" />
+        <button class="secondary" :disabled="busy" @click="reset">清空筛选 · 查看全校</button>
+      </view>
+      <button class="secondary" :disabled="busy" @click="refresh">查询 / 刷新</button>
+      <text class="hint">{{ message }}</text>
+    </view>
+    <view v-for="item in cards" :key="item.id" class="card">
+      <text class="brand">{{ item.tag }} · {{ item.active?'已上架':'已下架' }} · {{ (item.priceFen/100).toFixed(2) }} 元</text>
+      <text class="title">{{ item.title }}</text>
+      <text class="label">{{ item.nickname || '同校同学' }} · 信用 {{ item.credit }} 分</text>
+      <text class="hint">{{ item.area }} · {{ item.place }}</text>
+      <text class="label">{{ item.content }}</text>
+      <view v-if="item.mine">
+        <text class="hint" v-for="slot in item.slots" :key="slot.start">{{ period(slot.start,slot.end) }}</text>
+        <text class="hint" v-if="item.locked">校方已下架，解除限制后可自行重新发布。</text>
+        <button v-else class="primary" :disabled="busy" @click="edit(item.id)">{{ item.active?'编辑服务':'编辑并重新上架' }}</button>
+        <button class="secondary" v-if="item.active" :disabled="busy" @click="hide(item)">下架</button>
+      </view>
+      <view v-else>
+        <button class="secondary" :disabled="busy" @click="favorite(item)">{{ item.saved?'取消收藏':'收藏服务' }}</button>
+        <text class="hint">选择时段预约 · 提供方须在开始前接单</text>
+        <button class="primary" v-for="slot in item.slots" :key="slot.start" :disabled="busy" @click="book(item,slot)">{{ period(slot.start,slot.end) }}</button>
+      </view>
+    </view>
+    <button class="secondary" v-if="more" :disabled="busy" @click="older">加载更多</button>
+  </scroll-view>
+</template>
+<script setup>
+import {authRequest} from '../../common/auth'
+import {fen} from '../../common/orders'
+import {newAttempt,checkout} from '../../common/checkout'
+import {localTime,period} from '../../common/skills'
+import type {SkillCard,Slot} from '../../common/skills'
+const cards=ref<SkillCard[]>([])
+const busy=ref(false)
+const more=ref(false)
+const mine=ref(false)
+const message=ref('')
+const search=ref('')
+const tag=ref('')
+const area=ref('')
+const min=ref('')
+const max=ref('')
+const credit=ref('')
+const at=ref('')
+const building=ref('')
+const campus=ref('')
+const id=ref('')
+const attempt=newAttempt()
+let filters:UTSJSONObject={}
+function failed(msg:string){busy.value=false;message.value=msg;uni.showToast({title:msg,icon:'none'})}
+function load(before:string){
+  if(busy.value)return
+  if(before==''){
+    filters={mine:mine.value}
+    if(!mine.value){
+      const low=min.value==''?0:fen(min.value)
+      const high=max.value==''?0:fen(max.value)
+      const time=localTime(at.value)
+      if(low<0 || high<0 || (max.value!='' && (high==0 || high<low)) || (at.value!='' && time=='') || !/^(100|[0-9]{0,2})$/.test(credit.value)){failed('请核对价格、信用分和未来时间');return}
+      filters={campus:campus.value,building:building.value,tag:tag.value.trim(),area:area.value.trim(),search:search.value.trim(),minFen:low,maxFen:high,minCredit:Number(credit.value)}
+      if(id.value!='')filters['id']=id.value
+      if(time!='')filters['at']=time
+    }
+    cards.value=[]
+    more.value=false
+  }else filters['before']=before
+  busy.value=true
+  message.value='正在加载…'
+  authRequest('/skills',filters,(body)=>{
+    const rows=body['items'] as SkillCard[]
+    cards.value=before==''?rows:cards.value.concat(rows)
+    more.value=rows.length==50
+    busy.value=false
+    message.value=cards.value.length==0?'暂无匹配服务，可能已下架或时段已过':''
+  },failed)
+}
+function refresh(){load('')}
+function older(){load(cards.value[cards.value.length-1].id)}
+function toggle(){mine.value=!mine.value;id.value='';refresh()}
+function reset(){campus.value=building.value=search.value=tag.value=area.value=min.value=max.value=credit.value=at.value='';refresh()}
+function edit(cardId:string){uni.navigateTo({url:'/pages/skill/edit?id='+cardId})}
+function favorite(item:SkillCard){
+  if(busy.value)return
+  busy.value=true
+  authRequest('/favorites',{skillId:item.id,saved:!item.saved},()=>{item.saved=!item.saved;busy.value=false},failed)
+}
+function hide(item:SkillCard){
+  if(busy.value)return
+  busy.value=true
+  uni.showModal({title:'下架技能卡',content:'待接预约将取消并原路解冻，已接单继续履约。',success:(res)=>{
+    if(!res.confirm){busy.value=false;return}
+    authRequest('/skills',{id:item.id,version:item.version,hide:true},()=>{busy.value=false;refresh()},failed,false,'hide-'+item.id+'-'+item.version.toString())
+  },fail:()=>failed('请重新确认')})
+}
+function book(item:SkillCard,slot:Slot){
+  if(busy.value || item.mine)return
+  busy.value=true
+  checkout(attempt,'/bookings',{kind:'skill',id:item.id,version:item.version},
+    {skillId:item.id,version:item.version,start:slot.start},item.title+' · '+period(slot.start,slot.end),0,(body)=>{
+      busy.value=false
+      uni.navigateTo({url:'/pages/orders/list?id='+(body['id'] as string)})
+    },failed,()=>{busy.value=false})
+}
+onLoad((p)=>{campus.value=(p['campus'] as string)??'';building.value=(p['building'] as string)??'';id.value=(p['id'] as string)??''})
+onShow(()=>refresh())
+</script>
+<style>
+@import '../../common/auth.css';
+</style>

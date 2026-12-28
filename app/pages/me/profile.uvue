@@ -1,0 +1,139 @@
+<template>
+  <scroll-view class="page">
+    <view class="sheet">
+      <text v-if="loading" class="empty">正在读取…</text>
+      <view v-if="ready">
+        <view class="center separator" @click="pickAvatar">
+          <view>
+            <image class="picture" mode="aspectFill" :src="avatar(codes[avatarIndex])" />
+            <image class="pencil" src="/static/icons/edit.png" />
+          </view>
+          <text class="plain">更换头像</text>
+        </view>
+        <view class="cell">
+          <text class="strong">昵称</text>
+          <input class="input right" v-model="nickname" :maxlength="nicknameLimit" placeholder="设置昵称" />
+          <image class="mini" src="/static/icons/next.png" />
+        </view>
+        <view class="separator block">
+          <text class="strong">个人简介</text>
+          <textarea class="bio" v-model="bio" :maxlength="160" placeholder="介绍一下自己" />
+        </view>
+        <view class="separator block">
+          <view class="between"><text class="strong">技能标签</text><text class="muted">{{ tags.length }} / 6</text></view>
+          <view class="tags">
+            <text class="chip selected" v-for="t in tags" :key="'used'+t" @click="removeTag(t)">{{ t }}  ×</text>
+          </view>
+          <view class="tags" v-if="tags.length<6">
+            <view v-for="t in options" :key="t"><text class="chip" v-if="tags.indexOf(t)<0" @click="addTag(t)">＋ {{ t }}</text></view>
+          </view>
+        </view>
+        <view class="cell" @click="pickBuilding">
+          <text class="strong">常用楼栋</text>
+          <text class="muted grow right" :lines="1">{{ buildingName }}</text><image class="mini" src="/static/icons/next.png" />
+        </view>
+      </view>
+      <text class="error" v-if="error">{{ error }}</text>
+      <button v-if="ready" class="primary" :disabled="saving" @click="save">{{ saving ? '正在保存…' : '保存资料' }}</button>
+      <button v-if="!ready && !loading" class="secondary" @click="load">重新加载</button>
+    </view>
+  </scroll-view>
+</template>
+<script setup>
+import { authRequest } from '../../common/auth'
+import type { Campus, Profile } from '../../common/campus'
+import {avatar} from '../../common/display'
+const nickname = ref('')
+const nicknameLimit = ref(24)
+let savedNickname = ''
+const bio = ref('')
+const tags = ref<string[]>([])
+const options = ref<string[]>([])
+function addTag(t:string){ if(tags.value.indexOf(t)<0 && tags.value.length<6) tags.value.push(t) }
+function removeTag(t:string){ tags.value=tags.value.filter((v)=>v!=t) }
+const avatars = ['林荫校园', '日出山间', '窗边书本']
+const codes = ['leaf', 'sun', 'book']
+const avatarIndex = ref(0)
+const buildingName = ref('不设置')
+const buildingCode = ref('')
+const places = ['不设置']
+const placeCodes = ['']
+const ready = ref(false)
+const loading = ref(false)
+const saving = ref(false)
+const error = ref('')
+function failed(msg: string) {
+  loading.value = false
+  saving.value = false
+  error.value = msg
+}
+function load() {
+  loading.value = true
+  error.value = ''
+  authRequest('/me', {}, (data) => {
+    const p = data['profile'] as Profile
+    nickname.value = p.nickname
+    savedNickname = p.nickname
+    nicknameLimit.value = Math.max(24, p.nickname.length)
+    bio.value = p.bio
+    tags.value = p.tags
+    avatarIndex.value = Math.max(0,codes.indexOf(p.avatar))
+    buildingCode.value = p.buildingCode
+    if (p.buildingCode != '') buildingName.value = p.buildingName + (p.buildingEnabled ? '' : '（已停用）')
+    authRequest('/campuses', {}, (body) => {
+      places.length = 1
+      placeCodes.length = 1
+      const list = body['items'] as Campus[]
+      list.forEach((campus) => {
+        campus.buildings.forEach((b) => {
+          places.push(campus.name + ' · ' + b.name)
+          placeCodes.push(b.code)
+        })
+      })
+      const saved = placeCodes.indexOf(p.buildingCode)
+      if (saved >= 0) buildingName.value = places[saved]
+      authRequest('/skill-tags',{},(result)=>{
+        options.value=result['items'] as string[]
+        loading.value=false
+        ready.value=true
+      },failed)
+    }, failed)
+  }, failed)
+}
+function pickAvatar() {
+  uni.showActionSheet({ itemList: avatars, success: (res) => { avatarIndex.value = res.tapIndex } })
+}
+function pickBuilding() {
+  uni.showActionSheet({ itemList: places, success: (res) => {
+    buildingName.value = places[res.tapIndex]
+    buildingCode.value = placeCodes[res.tapIndex]
+  } })
+}
+function save() {
+  if (saving.value) return
+  if (nickname.value.trim() == '') { failed('昵称不能为空'); return }
+  if (nickname.value.trim() != savedNickname && nickname.value.trim().length > 24) { failed('自定义昵称最多 24 个字'); return }
+  const values = tags.value
+  if (values.length > 6) { failed('技能标签最多 6 个'); return }
+  saving.value = true
+  authRequest('/me', {
+    nickname: nickname.value.trim(), avatar: codes[avatarIndex.value], bio: bio.value,
+    tags: values, buildingCode: buildingCode.value
+  }, (_) => {
+    uni.navigateBack()
+    uni.showToast({title: '已保存'})
+  }, failed, true)
+}
+onLoad(() => load())
+</script>
+<style>
+@import '../../common/auth.css';
+.picture { width: 236rpx; height: 236rpx; margin-top: 22rpx; border-radius: 120rpx; }
+.pencil { position: absolute; bottom: 0; right: 0; width: 74rpx; height: 74rpx; border-radius: 40rpx; background-color: #e2f3e6; border: 3px solid #ffffff; padding: 10rpx; }
+.right { text-align: right; margin: 0 12rpx; color: #505651; }
+.block { padding: 26rpx 0; }
+.bio { height: 118rpx; width: 100%; margin-top: 16rpx; padding: 20rpx; font-size: 34rpx; border-radius: 20rpx; background-color: #eef5ef; }
+.tags { flex-direction: row; flex-wrap: wrap; }
+.chip { padding: 12rpx 24rpx; border-radius: 16rpx; margin: 18rpx 20rpx 0 0; border: 1px solid #d8deda; font-size: 32rpx; color: #484d49; }
+.selected { background-color: #e5f5e3; border-color: #e5f5e3; color: #006238; font-weight: bold; }
+</style>

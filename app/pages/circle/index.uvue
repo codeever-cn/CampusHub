@@ -1,0 +1,101 @@
+<template>
+  <scroll-view class="page">
+    <view class="sheet" :style="{paddingTop:inset+'px'}">
+      <view class="head">
+        <text class="heading">圈子</text>
+        <view class="row" @click="publish"><image class="mini" src="/static/icons/edit.png" /><text class="link gap">发布</text></view>
+      </view>
+      <view class="navs">
+        <text class="nav" :class="{chosen:kind=='talk'}" @click="switchKind('talk')">校园墙</text>
+        <text class="nav" :class="{chosen:kind=='item'}" @click="switchKind('item')">闲置</text>
+        <view class="grow"></view>
+        <text class="small" @click="toggle">{{mine?'查看全校':'我的发布'}}</text>
+      </view>
+      <view v-for="item in rows" :key="item.id" class="separator post">
+        <view v-if="item.kind=='item'" class="row" @click="openItem(item)">
+          <view>
+            <image class="cover" :src="thumbnail(item.title)" mode="aspectFill" />
+            <text class="sample">示意图</text>
+          </view>
+          <view class="grow copy">
+            <text class="strong cut" :lines="1">{{item.title}}</text>
+            <text class="muted line cut" :lines="1">{{item.condition}} · {{item.origin?'可配送':modes(item)}}</text>
+            <text class="money">¥{{yuan(item.priceFen)}}</text>
+            <text class="small" v-if="item.mine || item.stock!='available'">{{availability(item)}}</text>
+          </view>
+        </view>
+        <view v-else>
+          <view class="between"><text class="link">{{ item.mine?'我':(item.nickname || '同校同学') }}</text><text class="small">{{ stamp(item.createdAt) }}</text></view>
+          <text class="body spaced">{{ item.body }}</text>
+          <text v-if="!item.visible" class="small">已撤下</text>
+        </view>
+        <text class="small spaced" v-if="item.mine && item.visible" @click="hide(item)">撤下内容</text>
+      </view>
+      <text v-if="message" class="empty">{{message}}</text>
+      <button class="secondary" v-if="more" :disabled="busy" @click="older">加载更多</button>
+      <text class="plain" v-if="!busy" @click="refresh">刷新</text>
+      <text v-if="kind=='item'" class="demo">模拟金额，仅供演示</text>
+    </view>
+  </scroll-view>
+</template>
+<script setup>
+import {authRequest} from '../../common/auth'
+import {availability,modes} from '../../common/market'
+import type {Post} from '../../common/market'
+import {statusInset,thumbnail,stamp} from '../../common/display'
+import {yuan} from '../../common/checkout'
+const inset=statusInset()
+function openItem(item:Post){
+  if(item.visible)detail(item.id)
+  else uni.showToast({title:'该物品已撤下',icon:'none'})
+}
+const kind=ref('talk')
+const mine=ref(false)
+const busy=ref(false)
+const more=ref(false)
+const message=ref('')
+const rows=ref<Post[]>([])
+function failed(msg:string){busy.value=false;message.value=msg;uni.showToast({title:msg,icon:'none'})}
+function load(before:string){
+  if(busy.value)return
+  busy.value=true
+  message.value='正在加载…'
+  const query:UTSJSONObject={kind:kind.value,mine:mine.value}
+  if(before!='')query['before']=before
+  else {rows.value=[];more.value=false}
+  authRequest('/posts',query,(data)=>{
+    const list=data['items'] as Post[]
+    rows.value=before==''?list:rows.value.concat(list)
+    more.value=list.length==50
+    message.value=rows.value.length==0?(mine.value?'还没有发布内容':'暂无内容'):''
+    busy.value=false
+  },failed)
+}
+function refresh(){load('')}
+function older(){if(rows.value.length>0)load(rows.value[rows.value.length-1].id)}
+function toggle(){if(busy.value)return;mine.value=!mine.value;refresh()}
+function switchKind(value:string){if(busy.value)return;kind.value=value;refresh()}
+function publish(){if(busy.value)return;uni.navigateTo({url:'/pages/circle/edit?kind='+kind.value})}
+function detail(id:string){uni.navigateTo({url:'/pages/circle/item?id='+id})}
+function hide(item:Post){
+  if(busy.value)return
+  busy.value=true
+  uni.showModal({title:'确认撤下',content:'内容将从校园墙隐藏，已下单的交易仍可在我的订单查看。',success:(res)=>{
+    if(!res.confirm){busy.value=false;return}
+    authRequest('/posts/'+item.id+'/hide',{version:item.version},()=>{
+      busy.value=false
+      refresh()
+    },failed,false,'hide-'+item.id+'-'+item.version.toString())
+  },fail:()=>failed('请重新确认')})
+}
+onShow(()=>refresh())
+</script>
+<style>
+@import '../../common/auth.css';
+.post { padding: 22rpx 0; }
+.cover { width: 240rpx; height: 206rpx; border-radius: 22rpx; }
+.sample { position: absolute; bottom: 8rpx; left: 8rpx; border-radius: 10rpx; padding: 3rpx 8rpx; background-color: rgba(12,30,21,0.54); font-size: 20rpx; color: #fff; }
+.copy { margin-left: 32rpx; }
+.line { margin: 18rpx 0; }
+.money { font-size: 48rpx; }
+</style>

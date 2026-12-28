@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>同窗集 · 武汉职业技术大学校园原型</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;color:#183a2f;background:#f4f6f2;font:15px/1.5 "PingFang SC","Microsoft Yahei",sans-serif}
+  main{max-width:1660px;padding:24px clamp(14px,3vw,48px);margin:auto}
+  header,footer,.controls,nav,.links,.actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+  header,footer,.controls{justify-content:space-between}
+  h1{font-size:22px;letter-spacing:.04em;margin:0}
+  h1 span{font-size:15px;color:#52665d;font-weight:400;letter-spacing:0;margin-left:14px}
+  a{color:#115c41;text-decoration:none;text-underline-offset:4px}
+  a:hover{text-decoration:underline}
+  a:focus-visible,button:focus-visible{outline:3px solid #639d85;outline-offset:3px}
+  .links,footer{font-size:13px;color:#50655c}
+  .controls{margin:18px 0 20px;padding-top:14px;border-top:1px solid #d8e1db}
+  nav,.actions{gap:5px}
+  button{background:transparent;border:0;font:inherit;color:inherit;cursor:pointer;border-radius:9px;padding:8px 15px}
+  button:hover{background:#e4ece5}
+  button[aria-pressed=true]{background:#075440;color:white}
+  #counter{font-variant-numeric:tabular-nums;padding:0 10px}
+  .actions button{background:white;border:1px solid #dae4dc;font-size:14px;padding:6px 12px}
+  .actions button:hover{border-color:#075440}
+  #grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(10px,1.6vw,24px);align-items:start;max-width:calc((100dvh - 222px)*2 + 66px);margin:auto}
+  #grid.single{grid-template-columns:1fr;max-width:clamp(305px,calc((100dvh - 209px)/2),444px)}
+  .item{padding:0;min-width:0;display:grid;gap:8px;text-align:center;font-size:14px}
+  .item:hover{background:transparent;color:#007448}
+  .frame{aspect-ratio:1/2;width:100%;overflow:hidden;border-radius:15px;border:1px solid #dfe6dd;background:white;box-shadow:0 5px 18px rgba(28,57,41,.055);cursor:zoom-in}
+  .item:hover .frame{border-color:#74a891}
+  .single .frame{cursor:zoom-out}
+  img{display:block;height:100%;width:400%;max-width:none;user-select:none}
+  footer{margin-top:19px;gap:8px 16px}
+  @media(max-width:950px){
+    #grid{grid-template-columns:repeat(2,minmax(0,1fr));max-width:740px}
+    .controls{margin:12px 0}
+    nav button{font-size:14px;padding:8px}
+  }
+  @media(max-width:560px){
+    main{padding-top:12px}
+    h1{font-size:19px}h1 span{font-size:13px;margin-left:7px}
+    header{gap:5px}
+    nav{width:100%;display:grid;grid-template-columns:repeat(4,1fr);gap:2px}
+    nav button{padding:7px 1px;font-size:13px}
+    .actions{width:100%;justify-content:center}
+    .frame{border-radius:9px}
+    .item{font-size:12px;gap:4px}
+    #grid.single{max-width:min(100%,330px)}
+    footer{font-size:12px}
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>同窗集<span>武汉职业技术大学 · 学生端原型</span></h1>
+    <div class="links"><a href="wu-clock-square.png">钟楼广场插画 ↗</a><a href="index.html">对比旧方案 ↗</a></div>
+  </header>
+  <div class="controls">
+    <nav aria-label="页面分组"></nav>
+    <div class="actions">
+      <button id="view"></button>
+      <button id="prev" aria-label="上一项">←</button>
+      <span id="counter" aria-live="polite"></span>
+      <button id="next" aria-label="下一项">→</button>
+    </div>
+  </div>
+  <section id="grid" aria-label="页面预览"></section>
+  <footer>
+    <span>点击图片可切换单页和总览，方向键可翻页。图中表单与账号均为演示。</span>
+    <div class="links"><a id="full">本组原图 ↗</a><a href="https://www.wtc.edu.cn/2017/0905/c5943a14152/page.htm" target="_blank" rel="noopener">校方建筑实景参考 ↗</a></div>
+  </footer>
+</main>
+<script>
+  const groups=[
+    ['登录核验','wu-account.png','学生登录','注册与核验','核验成功','首次改密'],
+    ['个人与券','wu-profile.png','编辑资料','我的优惠券','优惠券详情','设置'],
+    ['首页导航','wu-hub.png','首页','圈子','消息','我的'],
+    ['订单钱包','wu-trades.png','发布跑腿','确认订单','订单详情','我的钱包']
+  ]
+  const get=id=>document.getElementById(id)
+  let page=0,single=matchMedia('(max-width:560px)').matches
+  const tabs=groups.map(([title],i)=>{
+    const el=document.createElement('button')
+    el.textContent=title
+    el.onclick=()=>{page=i*4;render()}
+    document.querySelector('nav').appendChild(el)
+    return el
+  })
+  function render(){
+    const g=Math.floor(page/4),group=groups[g]
+    tabs.forEach((el,i)=>el.setAttribute('aria-pressed',String(i===g)))
+    get('counter').textContent=single?(page+1)+' / 16':(g+1)+' / 4'
+    get('view').textContent=single?'四页总览':'单页查看'
+    get('full').href=group[1]
+    const grid=get('grid')
+    grid.classList.toggle('single',single)
+    grid.replaceChildren()
+    for(let i=0;i<4;i++){
+      if(single && i!==page%4)continue
+      const item=document.createElement('button')
+      const frame=document.createElement('span')
+      const image=new Image()
+      item.className='item'
+      frame.className='frame'
+      image.src=group[1]
+      image.alt=''
+      image.style.transform='translateX('+(-25*i)+'%)'
+      frame.appendChild(image)
+      const label=group[i+2]
+      item.append(frame,label)
+      item.title=(single?'返回总览':'放大查看')+' · '+label
+      item.onclick=()=>{
+        page=g*4+i
+        single=!single
+        render()
+        grid.children[single?0:i].focus({preventScroll:true})
+      }
+      grid.appendChild(item)
+    }
+  }
+  function move(step){
+    page=(page+(single?step:step*4)+16)%16
+    const focus=get('grid').contains(document.activeElement)
+    render()
+    if(focus)get('grid').firstChild.focus({preventScroll:true})
+  }
+  get('view').onclick=()=>{single=!single;render()}
+  get('prev').onclick=()=>move(-1)
+  get('next').onclick=()=>move(1)
+  window.addEventListener('keydown',e=>{
+    if(e.ctrlKey||e.altKey||e.metaKey)return
+    if(e.key==='Escape'&&single){single=false;render();get('view').focus()}
+    if(e.key==='ArrowLeft')move(-1)
+    if(e.key==='ArrowRight')move(1)
+  })
+  render()
+</script>
+</body>
+</html>

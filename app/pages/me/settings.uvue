@@ -1,0 +1,47 @@
+<template>
+  <scroll-view class="page">
+    <view class="sheet">
+      <text class="group">账号与安全</text>
+      <view class="cell" @click="edit"><image class="icon" src="/static/icons/me-on.png" /><text class="body grow gap">编辑个人资料</text><image class="mini" src="/static/icons/next.png" /></view>
+      <view class="cell" @click="change"><image class="icon" src="/static/icons/key.png" /><text class="body grow gap">修改登录密码</text><image class="mini" src="/static/icons/next.png" /></view>
+      <view class="cell"><image class="icon" src="/static/icons/shield.png" /><text class="body grow gap">校园身份</text><image v-if="verified" class="mini" src="/static/icons/completed.png" /><text class="body green gap" @click="load">{{status}}</text></view>
+      <text class="group">隐私</text>
+      <view class="cell privacy">
+        <image class="icon" src="/static/icons/pin.png" />
+        <view class="grow gap">
+          <text class="strong">首页校区</text>
+          <text class="muted">在首页右上角手动切换校区</text>
+          <text class="muted">发布订单时再选择具体楼栋</text>
+        </view>
+      </view>
+      <button class="primary exit" @click="exitSession">退出登录</button>
+    </view>
+    <image class="footer" src="/static/campus/square.jpg" mode="scaleToFill" />
+    <view class="row center"><image class="icon" src="/static/icons/mark.png" /><text class="link gap">同窗集</text></view>
+  </scroll-view>
+</template>
+<script setup>
+import { authRequest, exitSession } from '../../common/auth'
+const status=ref('正在读取…')
+const verified=ref(false)
+const busy=ref(false)
+function load(){
+  if(busy.value || verified.value)return
+  busy.value=true
+  authRequest('/me',{},body=>{
+    busy.value=false
+    verified.value=body['verified']==true
+    status.value=verified.value?'已认证':'未认证'
+  },()=>{busy.value=false;status.value='读取失败，重试'})
+}
+onLoad(()=>load())
+function edit() { uni.navigateTo({url:'/pages/me/profile'}) }
+function change() { uni.navigateTo({ url: '/pages/auth/password?mode=edit' }) }
+</script>
+<style>
+@import '../../common/auth.css';
+.group { margin-top: 42rpx; padding: 10rpx 24rpx; background-color: #eff6ef; color: #3c5645; font-size: 34rpx; border-radius: 18rpx; }
+.privacy { align-items: flex-start; padding: 36rpx 0; }
+.exit { background-color: #ffffff; color: #b63731; border: 1px solid #b63731; margin-top: 78rpx; }
+.footer { width: 100%; height: 260rpx; }
+</style>

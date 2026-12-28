@@ -7,6 +7,14 @@ import (
 	"strconv"
 	"strings"
 
+	"campushub/internal/market"
+	"campushub/internal/message"
+	"campushub/internal/order"
+	"campushub/internal/promotion"
+	"campushub/internal/request"
+	"campushub/internal/skill"
+	"campushub/internal/wallet"
+
 	"github.com/gin-gonic/gin"
 )
 
@@ -16,15 +24,17 @@ func respond(c *gin.Context, status int, data any, err error) {
 		return
 	}
 	switch err {
-	case errInput:
+	case promotion.ErrInput, errInput, market.ErrInput, skill.ErrInput, errMismatch, wallet.ErrInput, order.ErrInput, message.ErrInput, message.ErrFiltered:
 		status = 400
 	case errCredentials, errSession:
 		status = 401
-	case errForbidden, errChangeRequired:
+	case errForbidden, market.ErrForbidden, skill.ErrForbidden, errChangeRequired, order.ErrForbidden:
 		status = 403
-	case errMissing:
+	case wallet.ErrLimit:
+		status = 422
+	case promotion.ErrMissing, errMissing, market.ErrMissing, skill.ErrUnavailable, wallet.ErrMissing, order.ErrMissing, message.ErrMissing:
 		status = 404
-	case errConflict, errDuplicate:
+	case promotion.ErrChanged, promotion.ErrLimited, promotion.ErrEmpty, promotion.ErrExpired, errConflict, errRosterConflict, errCampusLinked, market.ErrConflict, skill.ErrConflict, errDuplicate, request.ErrConflict, order.ErrConflict, wallet.ErrHold, message.ErrConflict:
 		status = 409
 	default:
 		c.JSON(500, gin.H{"code": "internal_error"})
@@ -34,7 +44,11 @@ func respond(c *gin.Context, status int, data any, err error) {
 }
 
 func readJSON(c *gin.Context, v any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 8192))
+	return readJSONLimit(c, v, 8192)
+}
+
+func readJSONLimit(c *gin.Context, v any, limit int64) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, limit))
 	dec.DisallowUnknownFields()
 	if c.ContentType() != "application/json" || dec.Decode(v) != nil || dec.Decode(new(any)) != io.EOF {
 		respond(c, 0, nil, errInput)
@@ -76,6 +90,10 @@ func Router(s *Service) *gin.Engine {
 		data, err := s.currentProfile(c.Request.Context(), token)
 		respond(c, 200, data, err)
 	})
+	if s.school != "" {
+		s.registerCampus(v2)
+		return r
+	}
 	api := r.Group("/api/v1")
 	api.POST("/register", func(c *gin.Context) {
 		var in Credentials

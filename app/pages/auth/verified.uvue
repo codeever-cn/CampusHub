@@ -1,0 +1,30 @@
+<template>
+  <scroll-view class="page">
+    <view class="center scene">
+      <image class="art" src="/static/campus/hall.jpg" mode="scaleToFill" />
+      <image class="seal" src="/static/icons/completed.png" />
+    </view>
+    <view class="sheet">
+      <view class="center">
+        <text class="heading">身份核验成功</text>
+        <text class="body spaced">你的学号就是登录账号</text>
+      </view>
+      <view class="tint note">
+        <view class="row"><image class="icon" src="/static/icons/key.png" /><text class="strong gap">登录提示</text></view>
+        <text class="body spaced">请使用学号和刚刚设置的密码登录。</text>
+      </view>
+      <button class="primary submit" @click="backToLogin">返回登录</button>
+    </view>
+  </scroll-view>
+</template>
+<script setup>
+import {backToLogin} from '../../common/auth'
+</script>
+<style>
+@import '../../common/auth.css';
+.scene { padding-bottom: 100rpx; margin-bottom: 32rpx; }
+.art { width: 100%; height: 365rpx; }
+.seal { width: 138rpx; height: 138rpx; position: absolute; bottom: 0; left: 306rpx; background-color: #ffffff; border-radius: 70rpx; }
+.note { margin-top: 66rpx; padding: 38rpx; }
+.submit { margin-top: 80rpx; }
+</style>

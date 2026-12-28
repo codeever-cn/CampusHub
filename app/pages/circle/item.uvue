@@ -1,0 +1,230 @@
+<template>
+  <scroll-view class="page">
+    <view class="sheet">
+      <text class="error" v-if="message">{{message}}</text>
+      <view v-if="item!=null">
+        <view class="row product">
+          <view>
+            <image class="cover" :src="thumbnail(item.title)" mode="aspectFill" />
+            <text class="sample">示意图</text>
+          </view>
+          <view class="grow gap">
+            <text class="strong">{{ item.title }}</text>
+            <text class="muted">{{ item.condition }}</text>
+            <text class="money">{{'¥'+yuan(item.priceFen)}}</text>
+          </view>
+        </view>
+        <view v-if="!reviewing">
+          <text class="muted">{{item.nickname || '同校同学'}} · {{item.campusName}} · {{availability(item)}}</text>
+          <text class="body spaced">{{item.body}}</text>
+          <text class="label">交付方式</text>
+          <text v-if="item.mine || item.stock!='available'" class="muted">{{modes(item)}}{{item.mine?' · 这是你发布的物品':''}}</text>
+          <view v-else>
+            <view class="between">
+              <text class="option" :class="{selected:method!='errand'}" v-if="item.meet || item.pickup" @click="local">{{localLabel(item)}}</text>
+              <text class="option" :class="{selected:method=='errand'}" v-if="item.origin" @click="deliver">跑腿配送</text>
+            </view>
+            <view v-if="method=='errand'">
+              <view class="cell" @click="chooseDestination">
+                <image class="mini" src="/static/icons/pin.png" /><text class="strong gap grow">{{origin}}  →  {{location || '选择收货楼栋'}}</text>
+                <image class="mini" src="/static/icons/next.png" />
+              </view>
+              <input class="field spaced" v-model="instructions" :maxlength="500" placeholder="交接说明，仅接单后配送员可见" />
+              <input class="field spaced" type="digit" v-model="fee" placeholder="配送费（元）" />
+              <text class="label">接单截止时间（本地时间）</text>
+              <input class="field" v-model="deadline" placeholder="YYYY-MM-DD HH:mm" />
+              <text class="small spaced">截止时无人接单，两单自动取消并解冻。取货后如需取消，请提交申诉。</text>
+            </view>
+            <text class="small spaced" v-else>见面和自提免运费，取消须双方协商或提交申诉。</text>
+            <text class="small spaced">自动匹配一张优惠券，确认收货后结算。</text>
+            <button class="primary" :disabled="busy" @click="buy(method)">{{busy?'处理中…':'下一步，确认订单'}}</button>
+          </view>
+        </view>
+        <view v-else>
+          <view class="between cell"><text class="strong">配送方式</text><text class="link" @click="revise">修改</text></view>
+          <view class="between spaced">
+            <text class="option" v-if="item.meet || item.pickup" :class="{selected:method!='errand'}" @click="changeMode(false)">{{localLabel(item)}}{{method!='errand'?'  ✓':''}}</text>
+            <text class="option" v-if="item.origin" :class="{selected:method=='errand'}" @click="changeMode(true)">跑腿配送{{method=='errand'?'  ✓':''}}</text>
+          </view>
+          <view v-if="method=='errand'">
+            <view class="row cell"><image class="icon" src="/static/icons/pin.png" /><text class="strong gap grow">{{origin}}  →  {{location}}</text></view>
+            <text class="small spaced">接单截止 {{deadline}}</text>
+          </view>
+          <view class="bill separator">
+            <view class="between cost"><text class="body">商品金额</text><text class="body">¥{{yuan(goods)}}</text></view>
+            <view class="between cost"><text class="body">配送费</text><text class="body">¥{{yuan(freight)}}</text></view>
+            <view class="between cost"><text class="body">优惠券抵扣</text><text class="body green">−¥{{yuan(discount)}}</text></view>
+          </view>
+          <view class="between spaced"><text class="strong">余额支付</text><text class="strong">¥{{yuan(payable)}}</text></view>
+          <text class="small spaced">确认收货后结算 · 冻结后可用 {{yuan(remaining)}} 元</text>
+          <text class="demo">模拟金额，仅供演示</text>
+          <view class="between">
+            <text class="money">实付 ¥{{yuan(payable)}}</text>
+            <button class="primary half" @click="confirm" :disabled="busy">{{busy?'正在提交…':'确认冻结'}}</button>
+          </view>
+        </view>
+      </view>
+      <view v-if="!reviewing">
+        <text class="demo">模拟金额，仅供演示</text>
+        <view class="between"><text class="link" @click="load">刷新详情</text><text class="link" @click="orders">我的订单</text></view>
+      </view>
+    </view>
+  </scroll-view>
+</template>
+<script setup>
+import {authRequest} from '../../common/auth'
+import {availability,modes} from '../../common/market'
+import type {Post} from '../../common/market'
+import {newAttempt,checkout,yuan} from '../../common/checkout'
+import {localTime} from '../../common/skills'
+import type {Campus} from '../../common/campus'
+import {fen} from '../../common/orders'
+import {thumbnail} from '../../common/display'
+const method=ref('')
+const origin=ref('取货楼栋')
+const reviewing=ref(false)
+const goods=ref(0)
+const freight=ref(0)
+const discount=ref(0)
+const payable=ref(0)
+const remaining=ref(0)
+let approve:(()=>void)|null=null
+function localLabel(p:Post):string {
+  if(method.value=='meet')return '线下见面'
+  if(method.value=='pickup')return '自提'
+  return p.meet && p.pickup?'见面或自提':p.meet?'线下见面':'自提'
+}
+function local(){
+  const p=item.value
+  if(busy.value || !p)return
+  if(p.meet && p.pickup){
+    uni.showActionSheet({itemList:['线下见面','自提'],success:r=>{method.value=r.tapIndex==0?'meet':'pickup'}})
+  }else method.value=p.meet?'meet':'pickup'
+}
+function deliver(){ if(!busy.value)method.value='errand' }
+function revise(){
+  if(busy.value)return
+  reviewing.value=false
+  approve=null
+  uni.setNavigationBarTitle({title:'闲置详情'})
+}
+function changeMode(delivery:boolean){
+  if(busy.value || delivery==(method.value=='errand'))return
+  revise()
+  if(delivery)deliver()
+  else local()
+}
+function confirm(){
+  if(busy.value || approve==null)return
+  busy.value=true
+  const send=approve
+  approve=null
+  send()
+}
+function preview(q:UTSJSONObject,left:number,send:()=>void){
+  freight.value=q['deliveryFen'] as number
+  goods.value=(q['grossFen'] as number)-freight.value
+  discount.value=q['discountFen'] as number
+  payable.value=q['payableFen'] as number
+  remaining.value=left
+  approve=send
+  busy.value=false
+  reviewing.value=true
+  uni.setNavigationBarTitle({title:'确认订单'})
+}
+const deadline=ref('')
+const fee=ref('')
+const location=ref('')
+const instructions=ref('')
+let destination=''
+function chooseDestination(){
+  const current=item.value
+  if(current==null || busy.value)return
+  busy.value=true
+  message.value='读取楼栋…'
+  authRequest('/campuses',{},(body)=>{
+    const campus=(body['items'] as Campus[]).find(c=>c.code==current.campus)
+    if(campus==null || campus.buildings.length==0){failed('暂无可用楼栋，请稍后重试');return}
+    const buildings=campus.buildings
+    const from=buildings.find(b=>b.code==current.origin)
+    if(from)origin.value=from.name
+    const names=buildings.map(b=>b.area+' · '+b.name)
+    message.value=''
+    busy.value=false
+    uni.showActionSheet({itemList:names,success:(res)=>{
+      location.value=names[res.tapIndex]
+      destination=buildings[res.tapIndex].code
+    }})
+  },failed)
+}
+const item=ref<Post|null>(null)
+const message=ref('')
+const busy=ref(false)
+let id=''
+const attempt=newAttempt()
+function failed(msg:string){
+  busy.value=false
+  revise()
+  message.value=msg
+  uni.showToast({title:msg,icon:'none'})
+}
+function orders(){uni.navigateTo({url:'/pages/orders/list'})}
+function load(){
+  if(busy.value || id=='')return
+  busy.value=true
+  item.value=null
+  message.value='加载中…'
+  authRequest('/posts',{id:id,kind:'item'},(body)=>{
+    const rows=body['items'] as Post[]
+    if(rows.length!=1){failed('该物品已撤下或不可见');return}
+    item.value=rows[0]
+    const p=rows[0]
+    method.value=p.origin?'errand':p.meet?'meet':'pickup'
+    if(p.origin)authRequest('/campuses',{},data=>{
+      const campus=(data['items'] as Campus[]).find(c=>c.code==p.campus)
+      const building=campus?.buildings.find(b=>b.code==p.origin)
+      if(building!=null)origin.value=building.name
+    },()=>{origin.value='取货楼栋'})
+    message.value=''
+    busy.value=false
+  },failed)
+}
+function buy(mode:string){
+  if(reviewing.value)return
+  const current=item.value
+  if(busy.value || current==null || current.mine || current.stock!='available')return
+  const deliveryFee=mode=='errand'?fen(fee.value):0
+  const data:UTSJSONObject={itemId:id,version:current.version,deliveryMode:mode}
+  let label=mode=='meet'?'线下见面':'自提'
+  if(mode=='errand'){
+    const until=localTime(deadline.value)
+    if(!destination || !instructions.value.trim() || deliveryFee<=0 || !until){
+      failed('请选收货楼栋、填写交接说明、正数运费和未来的接单截止时间')
+      return
+    }
+    label='配送至'+location.value+'，接单截止 '+deadline.value
+    data['instructions']=instructions.value.trim()
+    data['destination']=destination
+    data['deadline']=until
+    data['deliveryFen']=deliveryFee
+  }
+  busy.value=true
+  message.value=''
+  checkout(attempt,'/sales',{kind:'sale',id:id,version:current.version,deliveryFen:deliveryFee},data,current.title+' · '+label,0,(receipt)=>{
+    uni.redirectTo({url:'/pages/orders/list?id='+(receipt['orderId'] as string),fail:()=>failed('已下单，请在我的订单查看')})
+  },failed,()=>{busy.value=false},preview)
+}
+onLoad((params)=>{id=params['id'] as string;load()})
+</script>
+<style>
+@import '../../common/auth.css';
+.product { padding: 36rpx 0; }
+.cover { width: 210rpx; height: 188rpx; border-radius: 18rpx; }
+.sample { position: absolute; bottom: 6rpx; left: 6rpx; padding: 4rpx 8rpx; color: #fff; background-color: rgba(12,30,21,0.54); font-size: 21rpx; border-radius: 8rpx; }
+.money { text-align: right; }
+.option { width: 48%; background-color: #fff; border: 1px solid #dbe1dc; text-align: center; padding: 22rpx 0; color: #121512; font-size: 34rpx; font-weight: bold; border-radius: 22rpx; }
+.selected { color: #ffffff; background-color: #006238; border-color: #006238; }
+.bill { padding: 32rpx 0; }
+.cost { margin: 10rpx 0; }
+.half { width: 45%; margin: 0; }
+</style>

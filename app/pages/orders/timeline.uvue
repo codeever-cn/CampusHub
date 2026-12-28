@@ -1,0 +1,170 @@
+<template>
+  <scroll-view class="page">
+    <view class="sheet">
+      <view v-if="order!=null">
+        <view class="hero">
+          <image class="campus" :src="order.deliveryId || order.category=='delivery'?'/static/campus/delivery.jpg':'/static/campus/hall.jpg'" mode="aspectFill" />
+          <view class="wash"></view>
+          <text class="stage">{{stage(order)}}</text>
+          <text class="small">{{subtitle(order)}}</text>
+        </view>
+        <view class="row separator product">
+          <view v-if="order.category=='sale'">
+            <image class="cover" :src="thumbnail(order.title)" mode="aspectFill" />
+            <text class="sample">示意图</text>
+          </view>
+          <image v-else class="icon" :src="order.category=='skill'?'/static/icons/skill.png':'/static/icons/errand.png'" />
+          <view class="grow gap">
+            <text class="strong" :lines="2">{{order.title}}</text>
+            <text class="small" :lines="2">{{order.category=='sale'?(order.details??'闲置交易').split(' · ')[0]:order.pickup}}</text>
+          </view>
+          <text class="link gap" v-if="order.hasChat" @click="chat(order.id)">{{contact(order)}}</text>
+        </view>
+        <view class="cell" v-if="order.deliveryId && order.mine" @click="delivery(order)">
+          <image class="icon" src="/static/icons/me-on.png" />
+          <text class="body grow gap">{{courier?'配送员 · '+courier:'查看配送单'}}</text>
+          <image class="mini" src="/static/icons/next.png" />
+        </view>
+      </view>
+      <view class="between caption">
+        <text class="section">订单进度</text><text class="link" @click="reload">刷新进度</text>
+      </view>
+      <text class="hint" v-if="loading">正在读取…</text>
+      <text class="error" v-if="error">{{error}}</text>
+      <text class="hint" v-if="!loading && !error && rows.length==0">暂无进度记录</text>
+      <view v-for="(entry,i) in rows" :key="entry.version" class="event">
+        <view class="track">
+          <view class="dot" :class="{current:i==0}"></view>
+          <view v-if="i<rows.length-1" class="line"></view>
+        </view>
+        <view class="between grow copy">
+          <text class="body cut" :class="{latest:i==0}">{{label(entry)}}{{entry.byMe?' · 我操作的':''}}</text>
+          <text class="small gap">{{stamp(entry.createdAt)}}</text>
+        </view>
+      </view>
+      <button class="secondary" v-if="more" :disabled="loading" @click="older">查看更早记录</button>
+      <view v-if="order!=null">
+        <view class="cell between">
+          <text class="body">{{amountLabel(order)}}</text>
+          <text class="money">¥{{yuan(order.payableFen??order.amountFen)}}</text>
+        </view>
+        <text class="demo">模拟金额，仅供演示</text>
+        <view class="between">
+          <button v-if="canAppeal(order)" class="primary outline half" @click="appeal">{{order.state=='disputed'?'补充材料':'发起申诉'}}</button>
+          <button v-if="courier" class="primary half" @click="chat(order.deliveryId??'')">联系配送员</button>
+          <button v-else class="primary half" :class="{grow:!canAppeal(order)}" @click="back">返回订单</button>
+        </view>
+      </view>
+    </view>
+  </scroll-view>
+</template>
+<script setup>
+import {authRequest} from '../../common/auth'
+import {stateName} from '../../common/orders'
+import type {Order} from '../../common/orders'
+import {thumbnail,stamp} from '../../common/display'
+import {yuan} from '../../common/checkout'
+type Peer={id:string,nickname:string}
+const order=ref<Order|null>(null)
+const courier=ref('')
+function stage(o:Order):string {
+  if(o.state=='active' && o.picked)return '配送中'
+  return stateName(o.state)
+}
+function subtitle(o:Order):string {
+  if(o.state=='active' && o.picked)return '配送员已取货'
+  if(o.state=='active' && o.deliveryId)return o.deliveryState=='open'?'等待配送员接单':'等待取货'
+  return '订单 #'+o.id
+}
+function amountLabel(o:Order):string {
+  if(!o.mine || o.category=='delivery')return '订单金额'
+  if(o.state=='completed')return '已支付'
+  if(o.state=='cancelled'||o.state=='expired')return '下单金额'
+  return '已冻结'
+}
+function canAppeal(o:Order):boolean {
+  return ['active','submitted','cancelling','disputed'].indexOf(o.state)>=0
+}
+function contact(o:Order):string {
+  if(o.category=='sale')return o.mine?'联系卖家':'联系买家'
+  if(o.category=='delivery')return o.mine?'联系配送员':'联系买家'
+  return '联系对方'
+}
+function chat(target:string){if(target)uni.navigateTo({url:'/pages/messages/chat?id='+target})}
+function back(){uni.navigateBack()}
+function appeal(){uni.navigateTo({url:'/pages/orders/list?id='+id.value+'&appeal=1'})}
+function delivery(o:Order){uni.navigateTo({url:'/pages/orders/list?id='+o.deliveryId})}
+type Progress={version:number,kind:string,state:string,byMe:boolean,createdAt:string}
+const id=ref('')
+const rows=ref<Progress[]>([])
+const loading=ref(false)
+const more=ref(false)
+const error=ref('')
+function label(e:Progress):string{
+  if(e.kind=='delivery_accepted')return '配送员已接单'
+  if(e.kind=='picked_up')return '配送员已取货'
+  if(e.kind=='reschedule_requested')return '发起改约'
+  if(e.kind=='rescheduled')return '改约已生效'
+  if(e.kind=='reschedule_dismissed')return '保留原预约时段'
+  if(e.kind=='sale')return '闲置已下单'
+  if(e.kind=='booking')return '预约已提交'
+  if(e.state=='submitted')return '已交付，等待确认'
+  return stateName(e.state)
+}
+function older(){if(rows.value.length>0)load(rows.value[rows.value.length-1].version)}
+function load(before:number){
+  if(loading.value)return
+  loading.value=true
+  error.value=''
+  authRequest('/orders/'+id.value+'/timeline',{before:before},(body)=>{
+    const page=body['items'] as Progress[]
+    rows.value=before==0?page:rows.value.concat(page)
+    more.value=page.length==50
+    loading.value=false
+  },(msg)=>{loading.value=false;error.value=msg})
+}
+function reload(){
+  if(loading.value)return
+  courier.value=''
+  order.value=null
+  rows.value=[]
+  more.value=false
+  loading.value=true
+  error.value=''
+  authRequest('/orders',{id:id.value},body=>{
+    const list=body['items'] as Order[]
+    loading.value=false
+    if(!list.length){error.value='订单不存在或无权查看';return}
+    const o=list[0]
+    order.value=o
+    if(o.mine && o.deliveryId && o.deliveryState!='open'){
+      authRequest('/conversations',{},data=>{
+        const peer=(data['items'] as Peer[]).find(v=>v.id==o.deliveryId)
+        if(peer) courier.value=peer.nickname || '同学'
+      },msg=>{uni.showToast({title:msg,icon:'none'})})
+    }
+    load(0)
+  },msg=>{loading.value=false;error.value=msg})
+}
+onLoad(p=>{id.value=p['id'] as string})
+onShow(()=>reload())
+</script>
+<style>
+@import '../../common/auth.css';
+.hero { height: 266rpx; padding: 36rpx; margin-top: 28rpx; justify-content: center; border-radius: 28rpx; overflow: hidden; }
+.campus { position: absolute; top: 0; right: 0; width: 62%; height: 100%; }
+.wash { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(213,235,218,0.32); }
+.stage { font-size: 60rpx; color: #006238; font-weight: bold; margin-bottom: 12rpx; }
+.product { padding: 32rpx 0; }
+.cover { width: 152rpx; height: 136rpx; border-radius: 22rpx; }
+.sample { position: absolute; bottom: 6rpx; left: 6rpx; padding: 3rpx 8rpx; color: #fff; background-color: rgba(12,30,21,0.54); font-size: 20rpx; border-radius: 8rpx; }
+.caption { margin: 36rpx 0; }
+.event { flex-direction: row; }
+.copy { align-items: flex-start; padding-bottom: 40rpx; }
+.track { align-items: center; width: 50rpx; margin-right: 16rpx; }
+.dot { width: 28rpx; height: 28rpx; border-radius: 16rpx; background-color: #d7dbd8; margin-top: 10rpx; }
+.current { background-color:#006238; }
+.latest { font-weight: bold; }
+.line { border-left: 1px dashed #9ac2a6; flex: 1; }
+.half { width: 48%; font-size: 35rpx; margin-top: 0; }
+</style>
